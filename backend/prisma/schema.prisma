@@ -1,0 +1,108 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model activity_logs {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id               String   @db.Uuid
+  activity_name         String
+  started_at            DateTime @db.Timestamptz(6)
+  duration_minutes      Int
+  intensity             String?
+  estimated_energy_kcal Decimal? @db.Decimal(10, 2)
+  estimation_method     String?
+  created_at            DateTime @default(now()) @db.Timestamptz(6)
+  users                 users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, started_at], map: "activity_logs_user_started_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model food_recognition_drafts {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String     @db.Uuid
+  image_object_key String
+  model_name       String
+  candidates       Json
+  created_at       DateTime   @default(now()) @db.Timestamptz(6)
+  users            users      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  meal_logs        meal_logs?
+
+  @@unique([user_id, id])
+  @@index([user_id, created_at], map: "food_recognition_drafts_user_created_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model foods {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String
+  source_name        String
+  source_reference   String?
+  kcal_per_100g      Decimal?     @db.Decimal(8, 2)
+  protein_g_per_100g Decimal?     @db.Decimal(6, 2)
+  carbs_g_per_100g   Decimal?     @db.Decimal(6, 2)
+  fat_g_per_100g     Decimal?     @db.Decimal(6, 2)
+  created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  meal_items         meal_items[]
+
+  @@index([name])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model meal_items {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  meal_id          String    @db.Uuid
+  food_id          String?   @db.Uuid
+  food_name        String
+  portion_grams    Decimal?  @db.Decimal(8, 2)
+  portion_note     String?
+  nutrition_source String?
+  energy_kcal      Decimal?  @db.Decimal(10, 2)
+  protein_g        Decimal?  @db.Decimal(10, 2)
+  carbs_g          Decimal?  @db.Decimal(10, 2)
+  fat_g            Decimal?  @db.Decimal(10, 2)
+  foods            foods?    @relation(fields: [food_id], references: [id], onUpdate: NoAction)
+  meal_logs        meal_logs @relation(fields: [meal_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([food_id], map: "meal_items_food_idx")
+  @@index([meal_id], map: "meal_items_meal_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model meal_logs {
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                 String                   @db.Uuid
+  recognition_draft_id    String?                  @unique @db.Uuid
+  meal_type               String
+  eaten_at                DateTime                 @db.Timestamptz(6)
+  created_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  meal_items              meal_items[]
+  users                   users                    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  food_recognition_drafts food_recognition_drafts? @relation(fields: [user_id, recognition_draft_id], references: [user_id, id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, eaten_at], map: "meal_logs_user_eaten_idx")
+    @@unique([user_id, recognition_draft_id], map: "meal_logs_user_recognition_draft_key")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model users {
+  id                      String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  display_name            String
+  time_zone               String                    @default("Asia/Shanghai")
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  activity_logs           activity_logs[]
+  food_recognition_drafts food_recognition_drafts[]
+  meal_logs               meal_logs[]
+}
