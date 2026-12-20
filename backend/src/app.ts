@@ -46,7 +46,12 @@ export function createApp(
           text: deps.textAgent.modelName,
         },
       });
-    } catch {
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? `${error.name}: ${error.message}`
+          : String(error);
+      console.error(`[health] 数据库检查失败（${detail}）`);
       response.status(503).json({ status: "degraded", database: "down" });
     }
   });
