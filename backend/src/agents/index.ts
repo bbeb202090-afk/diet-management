@@ -43,13 +43,33 @@ export function createRuntimeDependencies(): AppDependencies {
       `不支持的 TEXT_PROVIDER=${textProvider}。测试/本地请使用 fake；真实模型联调需单独接入适配器。`,
     );
   }
+  const usesFakeAgents =
+    visionProvider === "fake" ||
+    reportProvider === "fake" ||
+    textProvider === "fake";
+  // Real model adapters are not implemented yet. Production still refuses fake
+  // agents by default; a deployment that intentionally runs the demo build on
+  // Railway must opt in explicitly with ALLOW_FAKE_AGENTS_IN_PRODUCTION=true.
+  const allowFakeAgentsInProduction =
+    process.env.ALLOW_FAKE_AGENTS_IN_PRODUCTION === "true";
+
   if (
     process.env.NODE_ENV === "production" &&
-    (visionProvider === "fake" ||
-      reportProvider === "fake" ||
-      textProvider === "fake")
+    usesFakeAgents &&
+    !allowFakeAgentsInProduction
   ) {
-    throw new Error("生产环境不允许使用 fake Agent");
+    throw new Error(
+      "生产环境不允许使用 fake Agent（真实模型适配器尚未实现；如为明确知情的演示部署，请设置 ALLOW_FAKE_AGENTS_IN_PRODUCTION=true）",
+    );
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    usesFakeAgents &&
+    allowFakeAgentsInProduction
+  ) {
+    console.warn(
+      "[agents] 生产环境正在使用 fake Agent（ALLOW_FAKE_AGENTS_IN_PRODUCTION=true）：拍照识别、报告解读、困扰分析与计划均为固定演示结果，真实模型适配器尚未接入。",
+    );
   }
 
   const storageRoot =

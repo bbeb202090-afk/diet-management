@@ -1,0 +1,17 @@
+node_modules
+dist
+dist-ssr
+coverage
+test-results
+playwright-report
+blob-report
+e2e
+scripts
+.vscode
+.idea
+.DS_Store
+.env
+.env.*
+*.local
+*.log
+npm-debug.log*

@@ -1,0 +1,14 @@
+node_modules
+generated
+coverage
+tests
+.claude
+.windsurf
+.vscode
+.idea
+.env
+.env.*
+.local-storage
+vitest*.mts
+*.log
+npm-debug.log*
