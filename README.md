@@ -1,19 +1,92 @@
-# 饮食记录 · 第一版
+# 饮食记录
 
-按日记录每一餐的最小可用系统：匿名会话、手动记餐、营养快照、按用户时区查看当天记录。
+在手机上按日记录每一餐和运动的基础系统，已接入第二版的拍照记餐草稿与营养报告能力，在第三版完成运动记录与饮食运动联合报告，在第四版完成“我的困扰与行动计划”，在第五版把前端从单页仪表盘（含极简 hash 路由）重构为 Vue Router 多页面导航，并统一打磨了日期导航栏、首页底部两列、困扰页双栏与运动记录页看板布局。
 
-目标是先把“在手机上记一顿饭，刷新后还能看到”这条链路做可靠。照片识别、运动记录和报表留在后续版本。
+第一版打牢“匿名会话 → 手动记餐 → 营养快照 → 刷新后仍能看到”的链路；第二版加入“照片 → Agent 提议候选 → 用户修改份量 → 后端确认入库”的拍照记餐流程，以及周/月/年报告聚合与文字解读；第三版加入运动记录与饮食运动分开聚合的联合报告，并在页面上增加“记运动”入口、运动总分钟数概览和联合报告卡片；第四版加入困扰增删改查、文字 Agent 困扰分析（可能的影响因素与可尝试行动）、按用户主动勾选纳入本人近 7 天饮食/运动摘要的一周计划草稿，以及可修改/删除单项且幂等保存的“采用计划”；第五版在不改后端接口、匿名会话与第一至四版业务边界的前提下，按页面拆分 views 与公共组件，桌面使用左侧导航、手机使用底部五项导航，首页只保留今日摘要、最近一餐和快捷入口，日期与报告周期保存在 URL 查询参数中，第四版的困扰、分析、计划分别接入 `/concerns`、`/concerns/:id` 与 `/concerns/:id/plan`。第五版同时对界面做了统一打磨：共享日期导航重做为单行工具栏（日历徽标 + 相对日期胶囊 + 分段步进 / 原生日期选择 / 回到今天，窄屏自动两行），首页“最近一餐”与“快捷入口”两列等高对齐并美化空态与快捷卡片，`/concerns` 左右卡片等高对齐、空态改为居中虚线徽章，`/activities` 重做为“当天概览 + 运动记录”双栏看板（项目时长占比、带图标徽章与时长胶囊的记录卡、虚线空态与「记下第一次运动」入口）。所有改动保持未提交，真实模型联调尚未执行。
 
 ## 已实现
 
+### 第一版
+
 - 匿名会话：HttpOnly Cookie 携带随机令牌，数据库只保存 SHA-256 摘要和过期时间。
-- 记餐接口：一餐多条明细，支持食物库引用或自定义名称；克数与份量说明至少填一项。
+- 手动记餐接口：一餐多条明细，支持食物库引用或自定义名称；克数与份量说明至少填一项。
 - 营养快照：有食物引用且有克数时按每 100g 数据计算；拿不到数据时保持 `NULL`，不猜。
 - 按日查询：以用户时区的本地日计算半开区间 `[当天 00:00, 次日 00:00)`。
 - 写入事务：一餐和全部明细在同一事务内提交，任一条失败整体回滚。
-- 前端：日期切换、当天汇总、餐次列表、可增删明细的记餐表单、失败保留输入。
-- 测试：40 个单元测试 + 38 个集成测试，使用独立 PostgreSQL 测试库，不依赖 mock 或 SQLite。
+- 前端：响应式 Sakai 风格仪表盘、日期切换、当天汇总、餐次列表、可增删明细的记餐表单、失败保留输入。
 - 线上迁移：`db/migrations` 前向迁移，`diet._migrations` 记录已执行文件。
+
+### 第二版
+
+- 拍照记餐（`POST /api/meal-drafts`、`GET /api/meal-drafts/:id`、`POST /api/meal-drafts/:id/confirm`、`DELETE /api/meal-drafts/:id`）：
+  - 上传图片后由视觉 Agent 只提议候选（名称、估算克数、置信度、份量描述），后端把候选匹配到食物库并生成**草稿**；草稿不计入当天记录和报告。
+  - 草稿状态机 `processing → ready → confirmed`，失败/丢弃为 `failed/discarded`；确认事务用 `SELECT ... FOR UPDATE` 和数据库唯一约束，保证一个草稿最多生成一餐，并发重复确认返回同一餐食。
+  - 确认请求只接受 `candidateId/foodId/name/portionGrams/portionNote` 等字段；夹带营养字段会被 strict zod 以 422 拒绝。营养只由后端按食物库重算，未知保持 `NULL`。
+  - 草稿按用户隔离：他人的草稿读/确认返回 404；过期返回 410；未就绪/不可用返回 409。
+  - 图片先存入本地 `LocalImageStore`（`backend/.local-storage/meal-images`，已被 gitignore），每次上传限制 10MB。
+- 营养报告（`GET /api/reports?period=week|month|year&anchor=YYYY-MM-DD`）：
+  - 按用户时区计算半开区间：`week` 周一起始、`month` 自然月、`year` 自然年；三个周期共用同一区间函数 + 同一聚合逻辑。
+  - 指标包含餐次（含分餐次）、记录天数、完整天数、部分天数、明细数、已知/未知营养条数、营养覆盖率、已知热量/蛋白质/碳水/脂肪合计、蔬菜天数、拍照/手动餐次数等。
+  - 未知营养保留 `NULL`，不当 0；全部未知时合计为 `null`；无明细时覆盖率为 `null`。
+  - 报告文字 Agent 只生成自然语言解读并引用后端算好的 `metricKeys`；Agent 失败仍返回 HTTP 200 和统计，只把 `narrative.status` 置为 `unavailable`；空时段返回 `empty=true` / `narrative.status="empty"` 且不调用 Agent。
+- 模型接入边界：`backend/src/agents/` 定义 `VisionAgent` / `ReportAgent` 接口、strict zod 输出校验与 Fake 实现；运行时只允许显式配置的 provider，生产环境使用 `fake` 会直接报错。
+
+### 第三版
+
+- 运动记录接口：
+  - `POST /api/activities` 支持活动类型、开始时间（带时区的 ISO 8601）、整数分钟时长与可选强度。
+  - 活动类型对齐数据库字段：`walking` 步行、`brisk_walking` 快走、`cycling` 骑行、`running` 跑步、`swimming` 游泳、`strength_training` 力量训练；强度沿用模型约束 `light / moderate / vigorous`。
+  - 用户身份只来自匿名会话；`GET /api/activities?date=YYYY-MM-DD` 与饮食记录共用 `getLocalDayRange(date, user.timeZone)` 的本地日半开区间，跨午夜按开始时间归属，换时区按会话用户时区计算。
+  - 时长非法（非数字、小数、`<=0`、`>1440` 等）返回 422 与 `error.fields.durationMinutes` 字段错误，不写入记录；strict zod 拒绝客户端夹带 `estimatedEnergyKcal` 等字段。
+  - 缺少可靠体重/MET 估算依据，`estimated_energy_kcal` 与 `estimation_method` 成对写入 `NULL`，不让模型猜数写库，也不把未知当 0。
+- 前端：
+  - 头部新增“记运动”入口（窄屏可见，直接跳到 `#activity-form`），保留“记一餐”和“拍照记餐”入口。
+  - 新增 `ActivityForm.vue`（运动项目、运动时间、运动时长（分钟）、强度（可选）、保存运动）与 `ActivityList.vue`（当天运动记录，显示项目、时间、分钟数、强度与“消耗未知”）。
+  - 当天概览首卡优先展示运动总分钟数与运动次数；没有热量数据也能正常记运动。
+  - 切换日期时用同一个加载令牌并行刷新当天饮食和运动，丢弃过期响应，两者同步切换。
+  - 新增 `ReportPanel.vue`：在页面下方展示联合报告，可切换本周/本月（区间锚定当前所选日期）；分别展示运动与饮食统计；覆盖只有饮食、只有运动、两者都没有以及文字解读不可用时仍显示统计的场景。
+- 饮食运动联合报告：
+  - 扩展已有 `GET /api/reports` 的 `week / month / year`：响应保留旧 `metrics` / `habits` / `narrative`，新增独立的 `diet` 与 `activity` 两组统计；`metrics` 增加 `activityDays`，`habits.evidence` 增加 `activityDates`。
+  - 后端分别查询 `meal_logs`（排除草稿）和 `activity_logs`，在 JS 中各自按用户与时间区间独立聚合，**不使用会导致行相乘的 SQL join**；同一天两餐、三次运动分别得到 2 餐与 3 次运动、准确总分钟数，不会变成 6 条。
+  - 两组统计 `diet`、`activity` 与原有 `metrics`/`habits` 一起交给已有报告文字 Agent；`FakeReportAgent` 按有无饮食/运动动态生成标题与段落，分别引用饮食指标键与 `activitySessions/activityMinutes/activityDays/activityEnergyKcalKnown`。
+  - 只有饮食：运动统计为 0、消耗为 `null`，文字解读只讲饮食；只有运动：饮食统计为 0，文字解读只讲运动；两者都没有：`empty=true`、`narrative.status="empty"`；文字 Agent 失败：仍返回 HTTP 200 和全部统计，`narrative.status="unavailable"`，页面显示“文字解读暂时不可用”并保留统计卡片。
+- 数据库迁移：**第三版不需要新增迁移**。`activity_logs` 表、CHECK 约束（`duration_minutes` 1..1440、`intensity` 枚举、`estimated_energy_kcal`/`estimation_method` 成对 NULL）和 `activity_logs_user_started_idx` 索引在第一版 `db/schema.sql` 中已存在，Prisma `activity_logs` 模型已有全部字段；线上库首次升级只需应用第二版已有的 `db/migrations/002_photo_agent.sql`。
+- 测试：新增 `backend/tests/activities.api.test.ts`（8 条）并扩展 `backend/tests/nutrition-reports.api.test.ts`（11 条）；新增 `frontend/e2e/activity.spec.ts`。第三版合计 API 4 个文件 30 条、E2E 4 个文件 4 条（含第一、二版全部回归），均使用真实 PostgreSQL/Express/Vite/Playwright，只替换外部模型调用。
+
+### 第四版
+
+- 困扰与归属：
+  - 新增 `GET /api/concerns`、`POST /api/concerns`、`GET/PATCH/DELETE /api/concerns/:id`。困扰归属只来自服务端匿名会话，客户端不能指定 `userId`（strict zod 拒绝未知字段）。
+  - `title` trim 后 1..120 字、`description` trim 后 1..2000 字；PATCH 至少提供标题或描述之一，只更新提供的字段；列表按 `updated_at` 倒序并附带最新分析时间与最新计划摘要；删除困扰会级联删除其分析结果、计划与计划项。
+  - 前端新增“我的困扰”列表页与详情页；第四版当时采用极简 hash 路由（`#/concerns` → 列表、`#/concerns/<困扰 ID>` → 详情），第五版已整体迁移为 Vue Router history 多页面路由（见下文“第五版”）。
+- 文字 Agent 分析困扰：
+  - `POST /api/concerns/:id/analyze` 复用现有共享 `TextAgent`（`deps.textAgent`，测试中为 `FakeTextAgent`，模型 `fake-text-v1`）与独立提示词 `CONCERN_ANALYSIS_SYSTEM_PROMPT`（版本 `concern-analysis/v1`），strict zod 校验 `summary/factors/actions/caveats/disclaimer` 后才写入 `concern_analyses`。
+  - 分析结果保存为 `latestAnalysis`，刷新详情仍可查看；模型失败返回 502 `AGENT_FAILED`、超时返回 504 `AGENT_TIMEOUT`，均 `retryable: true` 且不写库，页面显示错误与“重试分析”。
+  - `POST /api/concerns/:id/plans` 在困扰尚无分析结果时返回 409 `CONCERN_NOT_ANALYZED`。
+- 一周计划草稿与近 7 天摘要：
+  - `POST /api/concerns/:id/plans` 接受可选的 `availableTime`、`dietaryPreferences`、`activityLimitations`（各 trim 后最多 300 字）与 `includeRecentSummary`（布尔）；使用独立提示词 `WEEKLY_PLAN_SYSTEM_PROMPT`（版本 `weekly-plan/v1`）与 strict zod 校验 `title/summary/items/caveats/disclaimer`，同一事务写入 `weekly_plans`（`status='draft'`）与 `weekly_plan_items`（`category` 为 `diet/activity/other`，`position` 0 起）。
+  - **近 7 天摘要默认不纳入**：只有 `includeRecentSummary === true` 时才按会话用户时区计算 `[今天-6 00:00, 明天 00:00)` 的本人饮食和运动统计（复用 `computeReportAggregation` 与 `getRecentDaysRange(timeZone, 7, now)`）并写入 `recent_summary`；缺省或显式 `false` 时不计算、不落库，`recent_summary` 写 SQL `NULL`（`Prisma.DbNull`），数据库 CHECK 约束要求 `include_recent_summary` 与 `recent_summary` 成对一致。请求体夹带 `recentSummary` 等字段被 422 拒绝。
+  - 模型失败/超时返回 502/504、`retryable: true` 且不落库，重试成功才保存；失败的重生成不会破坏已有草稿。前端复选框默认未勾选且每次生成成功后重置为未勾选。
+- 草稿修改、删除与幂等采用：
+  - `GET /api/weekly-plans/:id` 读取计划与单项；`PATCH/DELETE /api/weekly-plans/:id/items/:itemId` 仅允许修改草稿计划的单项（可选 `category`、`title` ≤120 字、`details` ≤500 字，至少提供一项）；采用后再改删返回 409 `PLAN_ALREADY_ADOPTED`；删除最后一项返回 409 `PLAN_LAST_ITEM`；跨会话、跨计划或不存在的项返回 404。
+  - `POST /api/weekly-plans/:id/adopt` 在事务内对计划行执行 `SELECT ... FOR UPDATE`：首次采用将状态置为 `adopted` 并写 `adopted_at`，返回 200 `{ alreadyAdopted: false, plan }`；重复或并发调用返回 200 `{ alreadyAdopted: true, plan }`，不产生第二次写入（`adoptedAt/updatedAt/items` 一致）；空计划采用返回 409 `PLAN_EMPTY`。
+  - **计划中的运动只是安排**：`category='activity'` 只存在于 `weekly_plan_items`，不会写入 `activity_logs`，不改变 `GET /api/activities` 或 `GET /api/reports` 的实际运动统计。
+  - 详情页展示分析结果与计划草稿：可逐项“修改”（安排类别/标题/说明）或“删除”，点击“采用计划”后 `.status-pill` 显示“已采用”、隐藏修改/删除/采用按钮并展示最终安排说明；刷新后仍停留在同一页面且修改内容与采用状态保留。第五版起，困扰编辑/删除与 AI 分析留在详情页 `/concerns/:id`，计划表单、草稿改删与采用移到独立计划页 `/concerns/:id/plan`。
+- 数据库迁移：新增幂等前向迁移 `db/migrations/003_concerns_and_plans.sql`，创建 `diet.concerns`、`diet.concern_analyses`、`diet.weekly_plans`、`diet.weekly_plan_items` 四张表（复合归属外键、CHECK、索引、RLS 与注释）；`db/schema.sql` 同步更新，`backend/prisma/schema.prisma` 新增四个模型并重新生成客户端。
+- 测试：新增 `backend/tests/concerns-plans.api.test.ts`（10 条）与 `frontend/e2e/concern-plan.spec.ts`（1 条）。第四版当时合计 API 5 个文件 40 条、E2E 5 个文件 5 条（含第一至三版全部回归），均使用真实 PostgreSQL/Express/Vite/Playwright，只替换外部模型调用；第五版更新后的 E2E 结果见下文。
+
+### 第五版（前端多页面导航）
+
+- 路由与直达：引入 `vue-router@^4`（`^4.6.5`），使用 `createWebHistory`，每个页面拥有独立 URL，支持刷新、浏览器后退/前进与直接访问，未知路径重定向回首页 `/`。路由表见下方“前端路由”小节；`router.afterEach` 同步页面标题，`scrollBehavior` 在后退时恢复位置、同页查询参数变化时保持滚动位置。
+- 共享布局 `App.vue`：桌面（`>=900px`）为左侧固定侧边导航（品牌、五个页面入口与提示、隐私说明、会话时区）；手机（`<900px`）隐藏侧边栏，显示移动顶栏与底部五项导航（首页 / 饮食 / 运动 / 困扰 / 报告）。当前页面以 `.active` 与 `aria-current="page"` 标出；子路由（如 `/meals/new`、`/concerns/:id/plan`）保持所属栏目选中。匿名会话与食物目录抽到 `state/session.ts` 单例，启动中/失败显示占位卡片；保存提示统一由 `state/toast.ts` 与共享布局展示。
+- 首页 `views/HomeView.vue`：只保留今日摘要（读取真实 `GET /api/meals`、`GET /api/activities`，五项统计；热量/蛋白质无已知数据时显示“—”并提示未知条数未按 0 计）、最近一餐（复用 `MealCard.vue`）和六个快捷入口（记一餐、拍照记餐、记运动、饮食记录、运动记录、报告）。完整列表、表单与报告移到各自页面。底部 `.home-grid` 左右两列等高对齐：`.home-recent` 与 `.home-quick` 纵向伸缩，左列空态为虚线卡片 + 圆形渐变徽章 + 居中提示，有记录时通过 `MealCard.vue` 新增的可选 `footer` 插槽在底部固定显示“今日共 N 餐 · M 条明细”与“仅显示最近一餐，完整记录在「饮食」页”；右列 `.quick-grid` 行高统一（约 114px/卡），六张 `.quick-card` 统一图标底色（`quick-card--photo / move / meals / activity / report / primary`）、右上角 `→` 悬停提示与上浮阴影，两列底边落在同一水平线。
+- 饮食与录入：`views/MealsView.vue`（`/meals?date=YYYY-MM-DD`）复用 `DateNavigator.vue`，提供“+ 记一餐”和“拍照记餐”入口；`views/MealNewView.vue`（`/meals/new?date=YYYY-MM-DD[&mode=photo]`）提供返回饮食记录的链接、录入日期选择、手动填写/拍照识别标签切换；保存后提示“这一餐已保存”并跳回所选日期的列表 `/meals?date=<该日>`。`MealForm`/`PhotoMeal` 内部交互与文案未改。
+- 运动：`views/ActivitiesView.vue`（`/activities?date=...`）展示当天运动汇总卡（`.stat-card--activity`）与运动列表；新增运动改为抽屉（`Teleport` 到 body、`role="dialog"`、`aria-modal="true"`、点遮罩或 Esc 关闭、打开时聚焦首个字段并锁定背景滚动）；`?new=1` 自动打开抽屉，保存后关闭抽屉、提示“这次运动已保存”并刷新当天列表与汇总。运动页布局已重做为 `.activities-board` 双栏看板（`>=1024px` 为约 `0.62fr / 1.38fr` 两列并等高）：左列概览卡为大号分钟数（44px）、「N 次运动」胶囊与图标，2 项及以上运动时追加按项目名称聚合的时长占比条 `.activity-breakdown`（`快走 30 分钟 · 55%` 等，仅由当天真实记录计算），空态时底部显示虚线提示；右列 `ActivityList.vue` 标题带「N 次」胶囊，记录卡改为图标徽章 `.activity-mark` + 项目/时间 + 强度/消耗（`·` 分隔）+ 右侧 `.activity-duration` 时长胶囊，`.activity-list` 用 `grid-auto-rows: 1fr` 撑满列高使最后一张卡底边与概览卡齐平；空态 `.activity-empty` 为虚线边框 + 顶部淡青径向渐变 + 圆形 🏃 徽章，并新增「记下第一次运动」按钮（触发 `create` 事件打开抽屉）。`<1024px` 单栏堆叠，概览卡占满整行并隐藏其内部重复的空态提示。
+- 困扰与计划：`views/ConcernsView.vue`（`/concerns`）添加困扰并跳转详情；左右两卡（`.concern-create-card` 与 `.concern-index`）等高对齐：表单卡纵向排列并把 `.form-actions` 用 `margin-top: auto` 固定在底部，列表卡纵向排列、空态/加载/错误区域 `.concern-list-state` 撑满剩余高度并在虚线圆角区域内居中（空态为圆形 🗒️ 徽章 + 标题 + 说明），有困扰时底部用虚线分隔的 `.concern-index-foot` 显示“共 N 条困扰 · 内容只属于当前匿名会话，分析与计划仅供参考”；`views/ConcernDetailView.vue`（`/concerns/:id`）承载困扰编辑/删除、AI 分析与重试，有分析后显示 `.concern-next-step` 计划入口卡片（无计划时链接为“制定一周计划”，已有计划时为“查看一周计划”）；`views/ConcernPlanView.vue`（`/concerns/:id/plan`）承载计划表单（可用时间/饮食偏好/活动限制、近 7 天摘要默认不勾选）与计划卡（草稿修改/删除单项、采用计划、已采用状态与最终安排说明）；无分析时给出“还没有分析结果”与“去分析困扰”链接。详情页返回“← 返回我的困扰”，计划页返回“← 返回困扰详情”。
+- 报告：`views/ReportsView.vue`（`/reports?period=week|month&anchor=YYYY-MM-DD`）用 `DateNavigator`（“报告基准日期”）与受控 `ReportPanel.vue` 展示联合报告；周期和基准日期均在 URL 查询参数中，刷新与后退/前进后保持一致。首页快捷入口与记录页链接均带上日期/周期上下文。
+- 公共组件与样式：新增 `NavIcon.vue`、`DateNavigator.vue`、`MealCard.vue`（含可选 `footer` 插槽），`MealList.vue` 复用 `MealCard` 并支持可选 `emptyHint`，`ActivityForm.vue` 新增 `compact` 供抽屉使用；`DateNavigator.vue` 已重做并保留 `.date-card`、`.date-arrow`（`aria-label` 为“前一天/后一天”）、`.date-input`、`.date-label`、`.today-btn` 等既有选择器：左侧 `.date-main` 为绿色渐变日历徽标 `.date-badge` + `.date-caption`（label）+ 大号 `.date-label` + 相对日期胶囊 `.date-label em`（今天 `.is-today` 实心绿，昨天/明天浅绿胶囊），右侧 `.date-controls` 为分段步进 `.date-nav`（SVG 箭头）、带边框胶囊 `.date-picker`（包裹原生 `.date-input`，焦点由 `.date-picker:focus-within` 呈现）与圆角 `.today-btn`（已为今天时 disabled 为柔和态）；`<=720px` 时 `.date-card` 换行、`.date-controls` 占满一行且 `.date-picker` 弹性伸展，`<=640px` / `<=380px` 进一步收紧尺寸；`style.css` 末尾追加第五版布局/侧栏/底栏/日期导航/首页/运动看板/困扰对齐/录入标签/抽屉/返回链接/计划入口与 900px、720px、640px、380px 响应式样式；旧的 `components/ConcernList.vue` 与 `components/ConcernDetail.vue` 已删除（逻辑迁入对应 views）。
+- 部署提示：history 模式在 Vite 开发服务器下已自动回退到 `index.html`（直访 `/meals?date=...`、`/concerns/:id/plan` 等返回 200）；生产环境静态托管需把非静态资源请求回退到 `index.html` 并转发 `/api` 到后端。
+- 测试：更新并扩展 `frontend/e2e/` 为 6 个文件 8 条用例（新增 `navigation.spec.ts` 覆盖指定日期上下文保存、报告周期 URL 刷新/后退、手机 390px 底部五项导航切换）；后端接口未改，API 5 个文件 40 条继续全部通过。
 
 ## 运行结构
 
@@ -27,28 +100,90 @@ Express + TypeScript (:3000)
 Supabase PostgreSQL · schema diet
 ```
 
-部署时前端仍使用相对路径 `/api`，由同域反向代理转发到 Express；数据库凭证和会话密钥只放在后端环境变量中。
+部署时前端仍使用相对路径 `/api`，由同域反向代理转发到 Express；数据库凭证、会话密钥和模型密钥只放在后端环境变量中，不写入仓库、前端或日志。
+
+测试链路使用独立端口与独立配置：
+
+```text
+Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注入 Fake Agent) → PostgreSQL diet_test (:55432)
+```
+
+### 前端路由
+
+| 路径 | 命名路由 | 页面 / 查询参数 |
+|---|---|---|
+| `/` | `home` | 今日概览：今日摘要、最近一餐、快捷入口 |
+| `/meals` | `meals` | 饮食记录列表；`?date=YYYY-MM-DD` 指定查看日期（缺省为今天） |
+| `/meals/new` | `meal-new` | 记一餐；`?date=YYYY-MM-DD` 为录入日期，`&mode=photo` 切到拍照识别标签 |
+| `/activities` | `activities` | 运动记录；`?date=YYYY-MM-DD` 指定日期，`&new=1` 自动打开新增运动抽屉 |
+| `/concerns` | `concerns` | 我的困扰列表与添加表单 |
+| `/concerns/:id` | `concern-detail` | 困扰详情：编辑/删除、AI 分析、计划入口 |
+| `/concerns/:id/plan` | `concern-plan` | 一周计划：生成/编辑/删除草稿单项、采用与查看 |
+| `/reports` | `reports` | 周报/月报；`?period=week\|month&anchor=YYYY-MM-DD` |
+| `/:pathMatch(.*)*` | — | 未知路径重定向到 `/` |
+
+日期参数缺省或非法时回退为浏览器本地今天（`normalizeDateQuery`）；缺少或非法 `period` 时回退为 `week`。记录页/运动页切换日期、报告页切换周期与基准日期使用 `router.push`（保留后退历史）；录入页内切换日期/模式与运动抽屉关闭时移除 `new=1` 使用 `router.replace`。
 
 ## 目录
 
 | 路径 | 职责 |
 |---|---|
-| `frontend/src/App.vue` | 页面入口：日期、汇总、列表、表单 |
-| `frontend/src/components/MealForm.vue` | 多明细记餐表单、提交状态、字段错误回填 |
-| `frontend/src/components/MealList.vue` | 当天餐次与营养展示 |
-| `frontend/src/api/meals.ts` | 请求封装、类型和错误模型 |
+| `frontend/src/App.vue` | 共享布局：桌面侧边栏 / 手机顶栏与底部五项导航、会话启动占位、`RouterView`、页脚与 toast |
+| `frontend/src/main.ts` | 创建 Vue 应用并挂载 router |
+| `frontend/src/router/index.ts` | Vue Router（history 模式）路由表、兜底重定向、滚动行为与页面标题 |
+| `frontend/src/views/HomeView.vue` | 今日概览：今日真实统计（未知显示“—”）、未知提示、最近一餐（底部统计页脚 / 虚线空态）与六个快捷入口；底部两列等高对齐 |
+| `frontend/src/views/MealsView.vue` | 饮食记录列表：`?date=` 日期导航、当天列表、进入手动/拍照录入 |
+| `frontend/src/views/MealNewView.vue` | 记一餐：`?date=` 默认日期、手动填写 / 拍照识别切换（`?mode=photo`）、保存后返回该日列表 |
+| `frontend/src/views/ActivitiesView.vue` | 运动记录：`?date=` 日期导航、双栏看板（当天概览 + 项目时长占比 `.activity-breakdown`、运动记录）、新增运动抽屉（`?new=1` 自动打开） |
+| `frontend/src/views/ConcernsView.vue` | 我的困扰：左侧添加困扰表单（字段/服务端错误回填）与右侧列表等高对齐，空态虚线徽章、状态标签、底部统计页脚，进入详情 |
+| `frontend/src/views/ConcernDetailView.vue` | 困扰详情：编辑/删除困扰、分析困扰与重试、已有分析时的计划入口卡片 |
+| `frontend/src/views/ConcernPlanView.vue` | 一周计划页：补充条件 + 摘要勾选、生成草稿、单项修改/删除、采用计划与已采用状态 |
+| `frontend/src/views/ReportsView.vue` | 报告页：`?period=&anchor=` 由 URL 管理，复用日期导航与联合报告卡片 |
+| `frontend/src/state/session.ts` | 匿名会话与食物目录单例启动（`ensureSession` + `getFoods`） |
+| `frontend/src/state/toast.ts` | 跨页面保存提示 toast |
+| `frontend/src/components/NavIcon.vue` | 侧边栏/底部导航的五个内联 SVG 图标 |
+| `frontend/src/components/DateNavigator.vue` | 共享日期导航：日历徽标 + 本地化日期 + 相对日期胶囊；分段前一天/后一天、原生日期输入胶囊、回到今天（今天时禁用）；窄屏两行 |
+| `frontend/src/components/MealCard.vue` | 共享单餐卡片（首页最近一餐与饮食列表复用），支持可选 `footer` 插槽放首页底部统计 |
+| `frontend/src/components/MealForm.vue` | 多明细手动记餐表单、提交状态、字段错误回填 |
+| `frontend/src/components/MealList.vue` | 当天餐次与营养展示（复用 `MealCard`） |
+| `frontend/src/components/ActivityForm.vue` | 记运动表单：运动项目、时间、时长、可选强度、字段错误回填；`compact` 模式用于抽屉 |
+| `frontend/src/components/ActivityList.vue` | 当天运动记录展示：标题计数胶囊、图标徽章记录卡（项目、时间、强度、消耗未知、时长胶囊）、虚线空态（圆形徽章 +「记下第一次运动」）与加载/错误态 |
+| `frontend/src/components/ReportPanel.vue` | 受控的饮食运动联合报告卡片：统计卡片、空态与降级提示 |
+| `frontend/src/components/PhotoMeal.vue` | 拍照上传、候选份量编辑、确认保存 |
+| `frontend/src/api/meals.ts` | 请求封装、类型和错误模型（支持 FormData、`retryable`） |
+| `frontend/src/api/activities.ts` | 运动选项/强度枚举、`GET/POST /api/activities` 封装 |
+| `frontend/src/api/concerns.ts` | 困扰、分析、一周计划与计划项、采用计划的类型和 API 封装 |
+| `frontend/src/api/meal-drafts.ts` | 草稿上传/查询/确认/丢弃 API 封装 |
+| `frontend/src/api/reports.ts` | 联合报告类型与 `GET /api/reports` 封装 |
+| `frontend/e2e/` | Playwright 用例：手动记餐回归、首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新持久化、拍照记餐、记运动抽屉与联合报告、困扰列表 → 详情 → 计划全流程、日期与报告周期 URL 上下文、手机底部五项导航切换 |
+| `frontend/scripts/dev-e2e.mjs` | E2E 前端启动器（`:5174`，代理到 `:3001`） |
 | `backend/server.ts` | 进程入口、优雅关闭 |
-| `backend/src/app.ts` | Express 中间件和路由 |
-| `backend/src/routes/meals.ts` | 会话身份、参数解析、HTTP 响应 |
-| `backend/src/services/meals.ts` | 事务写入、营养快照、按日查询 |
+| `backend/src/app.ts` | Express 中间件、路由与依赖注入 |
+| `backend/src/routes/` | `meals`、`activities`、`meal-drafts`、`reports`、`concerns`、`weekly-plans`、`foods`、`session`、`health` 路由 |
+| `backend/src/services/meals.ts` | 手动记餐事务写入、营养快照、按日查询 |
+| `backend/src/services/activities.ts` | 运动记录写入（能量相关字段保持 NULL）、按本地日查询 |
+| `backend/src/services/drafts.ts` | 草稿创建、食物库匹配、确认事务与幂等 |
+| `backend/src/services/matching.ts` | 候选名称到食物库的别名/精确/包含匹配 |
+| `backend/src/services/reports.ts` | 报告区间、饮食/运动分别聚合、文字 Agent 调用与降级；提供近 7 天窗口与聚合给计划摘要复用 |
+| `backend/src/services/concerns.ts` | 困扰 CRUD、分析调用与落库、计划生成（可选近 7 天摘要）、草稿项改删、行锁幂等采用 |
 | `backend/src/services/session.ts` | 令牌生成/摘要、会话恢复与创建 |
-| `backend/src/domain/` | zod 校验、时区换算、DTO |
-| `backend/tests/unit/` | 业务规则单元测试 |
-| `backend/tests/integration/` | API、事务、边界、用户隔离集成测试 |
-| `db/schema.sql` | 测试库/全新环境的完整结构基线 |
-| `db/migrations/` | 线上前向迁移 |
-| `docs/api.md` | 接口说明 |
-| `docs/architecture.md` | 关键设计决定 |
+| `backend/src/agents/` | `VisionAgent`/`ReportAgent`/共享 `TextAgent` 类型、两套第四版独立提示词、Fake 实现与运行时装配（仅 fake） |
+| `backend/src/storage/` | 本地图片存储抽象 |
+| `backend/src/domain/` | zod 校验（含运动/草稿/报告/困扰/计划）、时区换算、DTO、Agent 输入输出契约 |
+| `backend/scripts/start-test-backend.ts` | 启动时注入 Fake Vision/Report/Text Agent 的测试后端 |
+| `backend/scripts/check-test-backend.ts` | API 测试前校验测试后端健康与 vision/report/text 三个 Fake Agent 注入 |
+| `backend/scripts/prepare-test-db.ts` | 仅操作 `diet_test` 的测试库基线/迁移/演示食物准备（含 003） |
+| `backend/tests/*.api.test.ts` | HTTP/API 测试（手动、拍照草稿、运动记录、联合报告、困扰与一周计划） |
+| `db/schema.sql` | 完整结构基线（已包含 `activity_logs`、第二版表/列与第四版困扰/计划四张表） |
+| `db/migrations/002_photo_agent.sql` | 第二版幂等前向迁移 |
+| `db/migrations/003_concerns_and_plans.sql` | 第四版幂等前向迁移：困扰、分析、计划、计划项四张表及约束/索引/RLS |
+| `docs/api.md` | 接口说明（第一版） |
+| `docs/architecture.md` | 第一版关键设计决定 |
+| `docs/phase-2-architecture.md` | 第二版架构、Agent 边界与数据模型 |
+| `docs/phase-2-testing.md` | 第二版测试隔离方式、命令、实际执行结果、失败修复与真实模型状态 |
+| `docs/phase-3-testing.md` | 第三版运动记录/联合报告的测试范围、命令、实际执行结果与边界证据 |
+| `docs/phase-4-testing.md` | 第四版接口清单、迁移、测试范围、命令、实际执行结果、硬边界证据与失败修复记录 |
+| `docs/phase-5-navigation.md` | 第五版多页面导航与 UI 打磨：路由/查询参数、共享布局、views/components 拆分、日期导航/首页/困扰/运动页界面实测、响应式与测试实际结果 |
 
 ## 快速开始
 
@@ -59,13 +194,13 @@ Supabase PostgreSQL · schema diet
 ```powershell
 cd backend
 npm install
-Copy-Item .env.example .env   # 填入真实 DATABASE_URL
+Copy-Item .env.example .env   # 填入真实 DATABASE_URL 与模型配置（真实模型联调暂未实现）
 npm run prisma:generate
-npm run db:migrate            # 首次连接线上库时执行
+npm run db:migrate            # 首次连接线上库时执行，会应用 002_photo_agent.sql 与 003_concerns_and_plans.sql
 npm run dev                   # http://127.0.0.1:3000
 ```
 
-`db:migrate` 是前向迁移执行器：只执行 `db/migrations` 中尚未记录到 `diet._migrations` 的 SQL。已经存在的线上库以实际结构为基线，不需要重复建表。
+`db:migrate` 是前向迁移执行器：只执行 `db/migrations` 中尚未记录到 `diet._migrations` 的 SQL。已经存在的线上库以实际结构为基线，不需要重复建表。`activity_logs` 在第一版基线中已有，第三版没有新增迁移文件；第四版新增幂等迁移 `003_concerns_and_plans.sql`，第一至三版已有的库只需前向执行 003。`VISION_PROVIDER`、`REPORT_PROVIDER`、`TEXT_PROVIDER` 目前只支持 `fake`（测试/本地默认），真实模型适配器尚未实现。
 
 ### 2. 前端
 
@@ -95,54 +230,179 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -f db/seed-demo.sql
 
 ## 测试
 
-集成测试需要一个独立 PostgreSQL 数据库，默认地址为 `postgresql://postgres@127.0.0.1:55432/diet_test`。不要在线上库上运行。
+第五版测试沿用第二至四版方式：“**真实链路 + 固定 Agent 替身**”：浏览器/Vite/独立 Express 进程/真实 PostgreSQL 全部走真实实现，只在启动测试后端时通过 `VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake` 注入固定 Vision/Report/共享 Text Agent，替代外部模型调用。测试库固定为 `diet_test`，测试脚本、前端和日志中不包含真实 API Key；模型失败/超时通过仅 `FakeTextAgent` 读取的 `x-test-text: fail | timeout` 请求头注入。
+
+详细说明、接口清单、触发方式、硬边界证据与失败修复记录见 [`docs/phase-2-testing.md`](docs/phase-2-testing.md)、[`docs/phase-3-testing.md`](docs/phase-3-testing.md)、[`docs/phase-4-testing.md`](docs/phase-4-testing.md) 与 [`docs/phase-5-navigation.md`](docs/phase-5-navigation.md)。
+
+### 需要先启动的服务
+
+| 服务 | 命令（独立终端/后台） | 地址 |
+|---|---|---|
+| PostgreSQL 测试库 | `cd backend && npm run test:db:setup` | `127.0.0.1:55432` |
+| 测试后端（注入 Fake Agent） | `cd backend && npm run start:test` | `http://127.0.0.1:3001` |
+| E2E 前端（代理到 `:3001`） | `cd frontend && npm run dev:test` | `http://localhost:5174` |
+
+- `test:db:setup` 可重复执行：已有测试库只跑幂等迁移（含第四版 `003_concerns_and_plans.sql`），全新库先应用 `db/schema.sql` 再运行迁移并补种演示食物；`prepare-test-db.ts` 拒绝非 `diet_test` 的数据库。
+- API/E2E 必须连接带 Fake Agent 的 `:3001` 测试后端，不要用普通 `npm run dev`（`:3000`）替代。`check:test-backend` 会同时校验 `vision`、`report`、`text` 均为 `fake-*`；本轮实测 `/api/health` 返回 `{"status":"ok","database":"up","agents":{"vision":"fake-vision-v1","report":"fake-report-v1","text":"fake-text-v1"}}`。
+- 安装依赖时若既有 `@vitest/coverage-v8` 与 `vitest` 的 peer 冲突，可使用 `npm install --legacy-peer-deps`（新增 `multer@2.5.0` 与 `@types/multer` 即如此安装）。
+
+### 可用命令
+
+| 位置 | 命令 | 作用 |
+|---|---|---|
+| backend | `npm run test:db:setup` | 确保测试库存在并应用结构/迁移/演示食物 |
+| backend | `npm run start:test` | 以 Fake Agent 启动独立测试后端（`:3001`） |
+| backend | `npm run check:test-backend` | 校验 `:3001` 健康且 `vision/report/text` 均为 `fake-*` |
+| backend | `npm run test:api` | 先校验测试后端，再执行 `tests/**/*.api.test.ts` |
+| frontend | `npm run dev:test` | 启动 E2E 前端（`:5174`，`strictPort`） |
+| frontend | `npm run test:e2e` | 运行 `e2e/` 下全部 Playwright 用例 |
+| frontend | `npm run test:e2e:photo` | 只运行拍照记餐 E2E |
+| frontend | `npx playwright test e2e/activity.spec.ts` | 只运行记运动 E2E |
+| frontend | `npx playwright test e2e/concern-plan.spec.ts` | 只运行困扰 → 详情 → 计划 E2E |
+| frontend | `npx playwright test e2e/navigation.spec.ts` | 只运行日期/报告周期 URL 上下文与手机五页切换 E2E |
+| frontend | `npm run build` | `vue-tsc -b && vite build` |
+
+可选环境变量：`TEST_DATABASE_URL`、`TEST_API_BASE`（默认 `http://127.0.0.1:3001`）、`E2E_BASE_URL`（默认 `http://localhost:5174/`）、`E2E_FRONTEND_PORT`。
+
+### 执行顺序示例
 
 ```powershell
-cd backend
-npm run test:db:start   # 首次会 initdb 到 ../.pg-test 并在 55432 启动
-npm test                # pretest 确保测试库可用；78 个测试
-npm run test:unit
-npm run test:integration
+# 1) 准备测试库
+cd D:\diet-management\backend
+npm run test:db:setup
+
+# 2) 启动测试后端（保持运行）
+npm run start:test
+
+# 3) 另开终端启动前端（保持运行）
+cd D:\diet-management\frontend
+npm run dev:test
+
+# 4) 运行 API 测试
+cd D:\diet-management\backend
+npm run test:api
+
+# 5) 运行 Playwright E2E
+cd D:\diet-management\frontend
+npm run test:e2e
 ```
 
-测试的全局初始化会删除并重建测试库的 `diet` schema，再应用 `db/schema.sql`。因此每次运行都从干净结构开始。
+### 最近一次实际执行结果（2026-12-20，第五版多页面导航 + UI 打磨）
 
-也可以指向已存在的测试库：
+- 后端类型检查：`cd backend && npx tsc --noEmit`，退出码 0，无类型错误（本轮仅改前端，后端未改动）。
+- 前端构建：`cd frontend && npm run build`，`vue-tsc -b && vite build` 通过（退出码 0，约 0.47s；输出 `dist/index.html` 0.64 kB、`dist/assets/index-DAvzmrf_.css` 46.70 kB（gzip 9.37 kB）、`dist/assets/index-0zWPPkje.js` 186.90 kB（gzip 63.73 kB））。
+- 测试后端：`GET /api/health` 返回 `{"status":"ok","database":"up","agents":{"vision":"fake-vision-v1","report":"fake-report-v1","text":"fake-text-v1"}}`；E2E 前端 `:5174` 本轮重启以加载最新视图与样式模块，直访 `/meals?date=2026-12-18`、`/concerns`、`/activities` 等 history 路径均正常（Vite SPA fallback）。
+- API 测试 `npm run test:api`：上一轮实测 5 个测试文件、40 条测试，**40/40 通过**（`Test Files 5 passed (5)`、`Tests 40 passed (40)`，约 6.27s；本轮未改后端，未重跑）；开头校验输出 `[test-backend] ok: ... (vision=fake-vision-v1, report=fake-report-v1, text=fake-text-v1)`：
 
-```powershell
-$env:TEST_DATABASE_URL='postgresql://user:pass@127.0.0.1:5432/diet_test'
-npm test
-```
+| 测试文件 | 通过数 | 说明 |
+|---|---:|---|
+| `backend/tests/concerns-plans.api.test.ts` | 10 / 10 | 第四版：未登录 401、困扰 CRUD 与校验、级联删除、两匿名会话隔离、分析/计划失败与超时可重试且不落库、未分析 409、草稿项改删与最后一项 409、重复及并发采用只生效一次、空计划 409、近 7 天摘要默认不纳入 / 显式勾选才纳入、采用后运动记录与报告不变 |
+| `backend/tests/nutrition-reports.api.test.ts` | 11 / 11 | 第二版报告 + 第三版联合报告（同日两餐三次运动、只有饮食、只有运动、空时段、Agent 失败降级等） |
+| `backend/tests/recognition-drafts.api.test.ts` | 6 / 6 | 第二版拍照草稿回归 |
+| `backend/tests/activities.api.test.ts` | 8 / 8 | 第三版运动接口回归 |
+| `backend/tests/meals.api.test.ts` | 5 / 5 | 第一版手动记餐回归 |
 
-前端构建与类型检查：
+- 前端 E2E `npm run test:e2e`：实际执行 6 个测试文件、8 条测试，**8/8 通过**（约 4.6s）：
 
-```powershell
-cd frontend
-npm run build
-```
+| 测试文件 | 结果 | 说明 |
+|---|---|---|
+| `frontend/e2e/meal.spec.ts` | 通过（约 1.3s） | 第一版手动记餐回归（改从 `/meals/new` 进入，保留原交互并断言保存后回到 `/meals?date=...` 且有餐食卡片） |
+| `frontend/e2e/meal-persistence.spec.ts` | 通过（约 1.6s） | 首页 → 快捷入口「记一餐」→ 保存（POST 201）→ 返回 `/meals?date=<today>` 并显示 `测试米饭-*` 与 `120 克` → 刷新仍可见；再回首页验证最近一餐、未知热量/蛋白质显示“—”及未知提示 |
+| `frontend/e2e/navigation.spec.ts`（3 条） | 通过（约 1.6s / 0.75s / 0.77s） | ① 直达 `/meals?date=2026-12-18` →「+ 记一餐」默认该日期并保持侧栏“饮食记录”选中 → 保存回到 `/meals?date=2026-12-18` 显示新记录 →「后一天」写入 `date=2026-12-19` → 后退回 12-18、刷新、前进到 12-19 均保留上下文；② `/reports?period=month&anchor=2026-12-18` 切换本周、后一天、后退两步与刷新，URL、`.report-tab.active` 与日期输入始终一致，直访 `/reports` 默认本周 + 今天；③ 390×844 手机宽度隐藏侧边栏、显示底部五项导航，依次切换首页/饮食/运动/困扰/报告并校验唯一 `.active` 与 `aria-current="page"`，刷新保持选中，进入 `/meals/new` 子页时“饮食”仍选中 |
+| `frontend/e2e/photo-meal.spec.ts` | 通过（约 1.8s） | 首页「拍照记餐」→ `/meals/new?date=...&mode=photo` → 上传识别（两条候选）→ 米饭改 120 克 → 保存识别结果（201）→ 返回所选日期列表显示米饭 120 克 / 139 千卡与未知热量菜品 → 刷新仍可见 → 从列表再进拍照记餐，`mode=photo` 刷新后拍照区域仍在 |
+| `frontend/e2e/concern-plan.spec.ts` | 通过（约 2.2s） | `/concerns` 新建 → `/concerns/<id>` 分析 → 点 `.concern-next-step` 的「制定一周计划」进入 `/concerns/<id>/plan` → 填条件（摘要默认未勾选）→ 生成草稿（3 项）→ 修改第二项 → 采用 → 刷新计划页唯一 `.status-pill` 为「已采用」→ 点「← 返回困扰详情」确认分析仍在、入口变为「查看一周计划」 |
+| `frontend/e2e/activity.spec.ts` | 通过（约 2.3s） | 首页无表单/报告 → 快捷入口「报告」到 `/reports?period=week&anchor=...` 断言空时段提示 → 侧栏「运动记录」→「+ 记运动」打开抽屉，记快走 30 分钟保存（201）→ 抽屉关闭、汇总卡 30 分钟 / 1 次运动、列表“快走 / 30 分钟 / 消耗未知” → 侧栏「报告」断言 1 次 / 30 分钟 / 暂无饮食记录 → 刷新报告仍在 → 回运动页仍可见，直访 `/activities?date=...` 保留记录 |
 
-CI 配置见 `.github/workflows/ci.yml`：PostgreSQL 16 服务 + 后端类型检查/测试 + 前端构建。
+- 额外布局与交互巡检（Playwright 临时脚本，均放在 `C:\Users\yan'xin'yue\AppData\Local\Temp\opencode\`，未入库）：
+  - 全站巡检：在 1440 / 1280 / 1024 / 900 / 899 / 390 / 360 宽度下遍历 9 个页面，确认 `>=900px` 显示侧边栏且隐藏底部导航、`<900px` 相反，所有页面无横向溢出、无 console error/warning、无 pageerror 或失败请求；运动抽屉打开时焦点落在首个字段、Esc 可关闭。
+  - 日期导航栏：1280 / 900 / 390 / 360 截图与量测，确认单行或两行排布整齐、无溢出；`后一天`/`前一天` 更新 URL 与输入值；输入 `2026-12-25` 触发 `?date=` 更新；`回到今天` 后 `.date-label em` 为 `.is-today`、`.today-btn` 为 disabled；报告页 label 为「报告基准日期」并联动 `?anchor=`；360px 下 `.date-controls` 三个控件同一行且都在卡内；console 无输出。
+  - 首页底部：1440 / 1280 空态与有记录态下 `.home-recent > .card` 与 `.home-quick > .quick-grid` 底边坐标一致（如 1280 有记录时均为 748px，空态两列底边也相同）；有记录时 `.home-recent-foot` 显示「今日共 N 餐 · M 条明细」；1024 / 900 / 390 无横向溢出、无 console 输出。
+  - 困扰页：1440 / 1280 / 1024 下 `.concern-create-card` 与 `.concern-index` 底边坐标一致——0 / 1 条困扰时 1440 与 1280 均为 `168-580`、1024 为 `168-599`，3 条困扰时 1440 / 1280 为 `168-692`、1024 为 `168-776`；`<1024px` 单列堆叠正常；360–1440 全部无横向溢出。
+  - 运动页：1440 / 1280 / 1024 下 `.stat-card--activity`、`.activity-section`、`.activity-list`（或 `.activity-empty`）底边一致：1440 空态为 `220-505`、1 条运动 `220-371`、2 条 `220-494`、4 条 `220-629`，1280 与 1024 同高；空态 CTA「记下第一次运动」可打开抽屉、Esc 关闭；保存 30 分钟快走后概览为 `30 分钟 / 1 次运动`、列表卡 `.activity-duration` 为 `30 分钟` 且含「消耗未知」，无 console 输出；360px 起无横向溢出。
+
+> 说明：`backend/vitest.config.mts` 是历史默认入口，引用的 `tests/setup/global-setup.ts`、`tests/unit/`、`tests/integration/` 不在当前工作树中，因此旧的 `npm test` 别名不可用；请使用 `npm run test:api`。当前工作树中的接口回归为 `backend/tests/*.api.test.ts`。完整测试记录、硬边界证据与失败修复见 [`docs/phase-4-testing.md`](docs/phase-4-testing.md) 与 [`docs/phase-5-navigation.md`](docs/phase-5-navigation.md)。
+
+### 真实模型联调状态
+
+**未执行。** 当前 `backend/src/agents/index.ts` 的 `createRuntimeDependencies()` 只接受并接入了 `fake` provider（`VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake`；生产环境使用 fake 会直接报错），真实视觉/报告/文字模型适配器尚未实现；本次所有 API 与 E2E 测试调用的都是固定 `FakeVisionAgent` / `FakeReportAgent` / `FakeTextAgent`，没有调用任何外部模型、没有产生模型调用日志，也没有把任何真实 API Key 写入仓库、前端、测试或输出。`x-test-text` 请求头只被 `FakeTextAgent` 读取。真实联调需在单独、显式配置的环境中进行，不复用 `scripts/start-test-backend.ts`。
+
+CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/测试 + 前端构建；第二至五版测试需按上表启动测试后端与测试库，CI 尚未更新）。
 
 ## 验收路径
 
-1. 打开 `http://127.0.0.1:5173`，首次访问自动创建匿名会话。
-2. 选择“午餐”，添加一条食物库明细（如米饭 150g）和一条自定义明细（如番茄炒蛋，半份）。
-3. 点击“保存这一餐”，列表立即出现两条明细，米饭显示按克数计算的营养，番茄炒蛋显示“热量未知”。
-4. 刷新页面，日期和记录保持不变。
-5. 切换前一天/后一天，只看到对应本地日的记录。
+> 以下路径按第五版多页面导航整理。测试环境为 `http://localhost:5174`（Fake Agent 测试后端 `:3001`），本地开发环境为 `http://127.0.0.1:5173`。桌面宽度（`>=900px`）通过左侧导航切换，手机宽度（`<900px`）通过底部“首页 / 饮食 / 运动 / 困扰 / 报告”切换。
+
+### 界面排版与日期导航（第五版 UI 打磨）
+
+1. **日期导航栏**（饮食记录、运动记录、报告页共用）：打开 `/meals`，顶部日期卡左侧应显示日历徽标、大号日期与相对日期胶囊（今天为实心绿“今天”）；右侧为分段“前一天/后一天”箭头、原生日期输入框与“回到今天”按钮。已是今天时“回到今天”为禁用状态；切到其他日期后按钮恢复可用，点击后 `.date-label` 回到今天、相对胶囊恢复实心绿。输入日期（如 `2026-12-25`）或点击箭头时 URL 的 `?date=` / `?anchor=` 同步更新，浏览器后退可回到之前的日期。
+2. **日期导航响应式**：把窗口缩到 720px 以下（如 390px 或 360px），日期卡应换成两行：第一行为徽标、日期与相对胶囊，第二行“前一天 / 日期输入 / 后一天 / 回到今天”占满一行且全部位于卡片内，页面无横向滚动。
+3. **首页底部对齐**：打开 `/`，在 1440 / 1280 桌面宽度下，“最近一餐”卡片与右侧六个快捷入口网格的底边应在同一水平线（无记录的空态与有记录时都一致）。空态为虚线卡片 + 圆形徽章 + 居中提示；有记录时卡片底部固定显示“今日共 N 餐 · M 条明细”及“仅显示最近一餐，完整记录在「饮食」页”。六张快捷入口统一图标底色与行高，悬停时上浮并显示右上角“→”。
+4. **困扰页对齐与空态**：打开 `/concerns`，在桌面宽度下左侧“添加困扰”卡片（操作按钮固定在底部）与右侧列表卡片底边对齐：无困扰时右侧为虚线区域内的圆形 🗒️ 徽章与居中说明；有困扰时列表下方显示“共 N 条困扰 / 内容只属于当前匿名会话，分析与计划仅供参考”。窗口窄于 1024px 后两卡改为上下堆叠，无横向滚动。
+5. **运动页看板**：打开 `/activities`，1024px 及以上为左右双栏等高看板——左侧概览卡显示当天总分钟数（44px）与“N 次运动”胶囊，右侧为运动记录列表。空态时右侧为淡青渐变的虚线卡片（🏃 徽章 + 说明 +「记下第一次运动」按钮），左侧底部为虚线提示；点击「记下第一次运动」应打开新增运动抽屉，Esc 或点遮罩可关闭。记录 2 项及以上不同运动后，左侧概览卡底部出现“各项目时长占比”进度条（按项目聚合当天真实分钟数）。窄于 1024px 时改为单栏堆叠，概览卡占满整行并隐藏其内部重复的空态提示，360px 起无横向溢出。
+
+### 手动记餐（第一版）
+
+1. 打开首页 `http://127.0.0.1:5173/`，首次访问自动创建匿名会话；首页只展示今日摘要、最近一餐和快捷入口。
+2. 点击快捷入口“记一餐”（或左侧“饮食记录” → “+ 记一餐”），进入 `/meals/new?date=<今天>`；选择“午餐”，添加一条食物库明细（如米饭 150g）和一条自定义明细（如番茄炒蛋，半份）。
+3. 点击“保存这一餐”，提示“这一餐已保存”并返回 `/meals?date=<录入日期>`，列表出现两条明细，米饭显示按克数计算的营养，番茄炒蛋显示“热量未知”。
+4. 刷新 `/meals?date=<日期>`，URL 中的日期与记录保持不变；回到首页，最近一餐与今日统计随真实记录更新（只有未知营养时热量/蛋白质显示“—”）。
+5. 在饮食记录页切换前一天/后一天，日期写入 `?date=`，只看到对应本地日的记录；浏览器后退可回到之前的日期。
+
+### 拍照记餐（第二版）
+
+1. 在测试环境中打开 `http://localhost:5174/`（后端为 `:3001` 的 Fake Agent 测试后端），点击首页快捷入口“拍照记餐”（或饮食记录页的“拍照记餐”），进入 `/meals/new?date=<日期>&mode=photo`。
+2. 在“拍照记餐”区域选择“照片餐别/拍照时间”，上传一张餐食照片，点击“识别照片”。
+3. 等待出现两条识别候选（如“米饭 150 克”“番茄炒蛋 120 克”），此时当天餐次列表不会出现这顿饭。
+4. 把米饭重量改成 `120`，点击“保存识别结果”。页面返回 `/meals?date=<所选日期>`，列表出现米饭 `120 克` 和按食物库重算的热量；未匹配食物库或只有文字份量的明细显示“热量未知”。
+5. 刷新列表页，确认后的餐食仍在当天列表中；未确认的草稿不计入报告。再次进入拍照记餐时 `mode=photo` 保留在 URL 中，刷新后仍停留在拍照识别标签。
+6. 报告接口示例：`GET /api/reports?period=week&anchor=2026-12-09`（需带会话 Cookie），返回 `diet`、`activity`、`metrics`、`habits`、`narrative`、`range`、`empty`。
+
+### 记运动与联合报告（第三版）
+
+1. 在测试环境中打开 `http://localhost:5174/`（或本地开发环境的 `http://127.0.0.1:5173`）。
+2. 进入 `/activities`（左侧“运动记录”或首页快捷入口“记运动”），页面为“当天概览 + 运动记录”双栏看板。点击空态中的「记下第一次运动」或右上角“+ 记运动”打开抽屉（直访 `/activities?new=1` 也会自动打开）；选择“运动项目”（默认快走），填写“运动时长（分钟）”如 `30`，可选强度，点击“保存运动”。
+3. 抽屉关闭并提示“这次运动已保存”；左侧概览卡显示 `30 分钟` 与“1 次运动”胶囊，右侧运动记录卡片出现快走图标徽章、项目与时间，以及“强度未指定 · 消耗未知”和时长胶囊 `30 分钟`，卡片底边与概览卡齐平。再记录不同运动项目后，概览卡底部会显示按项目聚合的“各项目时长占比”进度条。
+4. 刷新页面，记录仍在当天；切换前一天/后一天时 `?date=` 同步变化。首页“运动时长”统计读取当天真实运动记录。
+5. 进入 `/reports`（首页快捷入口“报告”会带上 `?period=week&anchor=<日期>`，侧栏“报告”为默认 `week` + 今天），可切换“本周/本月”与基准日期，按所选时段展示：
+   - 只有运动：运动统计（次数/分钟数/运动日/消耗未知）+ “暂无饮食记录”；
+   - 只有饮食：饮食统计 + “暂无运动记录”；
+   - 两者都有：两组统计与联合文字解读；
+   - 两者都没有：“这个时段还没有饮食或运动记录”；
+   - 文字解读不可用：保留两组统计并提示“文字解读暂时不可用”。
+6. 接口示例：`POST /api/activities`（JSON：`activityType`、`startedAt`、`durationMinutes`、可选 `intensity`），`GET /api/activities?date=2026-12-20`；报告仍为 `GET /api/reports?period=week|month|year&anchor=YYYY-MM-DD`。
+
+### 我的困扰与行动计划（第四版，已接入第五版页面）
+
+1. 在测试环境中打开 `http://localhost:5174/concerns`（或本地开发环境 `http://127.0.0.1:5173/concerns`），填写“困扰标题”“困扰描述”，点击“添加困扰”，自动进入 `/concerns/<困扰 ID>` 详情页；刷新详情页仍停留在同一条困扰，详情页提供“← 返回我的困扰”。
+2. 在详情页点击“分析困扰”，等待出现分析摘要、“可能的影响因素”与“可以尝试的行动”；刷新后分析结果仍在。模型失败或超时时页面显示错误与“重试分析”，失败时不留下半成品。
+3. 分析完成后详情页出现计划入口卡片（`.concern-next-step`，无计划时链接为“制定一周计划”），点击进入 `/concerns/<困扰 ID>/plan` 计划页；计划页提供“← 返回困扰详情”，没有分析结果时提示“还没有分析结果”并给出“去分析困扰”链接。
+4. 在计划页“生成一周计划”中填写“可用时间”“饮食偏好”“活动限制”；复选框“纳入我近 7 天的饮食和运动摘要”**默认不勾选**，只有主动勾选才会把当前匿名会话本人近 7 天的饮食与运动摘要纳入本次计划，生成成功后复选框重置为未勾选。
+5. 点击“制定一周计划”生成草稿；每条安排可“修改”（安排类别/标题/说明）或“删除”，至少保留一项。
+6. 点击“采用计划”后状态标签变为“已采用”，修改/删除/采用按钮消失；重复或并发点击只保存一次。刷新计划页仍显示修改后的安排与“已采用”状态（整页唯一 `.status-pill`）；返回详情页时分析结果仍在，计划入口变为“查看一周计划”。计划中的运动只是安排，不会出现在当天运动记录或联合报告中。
+7. 接口示例：`POST /api/concerns`（JSON：`title`、`description`），`GET /api/concerns/:id`，`PATCH /api/concerns/:id`，`DELETE /api/concerns/:id`，`POST /api/concerns/:id/analyze`（无请求体），`POST /api/concerns/:id/plans`（JSON：可选 `availableTime`、`dietaryPreferences`、`activityLimitations`、`includeRecentSummary`），`GET /api/weekly-plans/:id`，`PATCH/DELETE /api/weekly-plans/:id/items/:itemId`，`POST /api/weekly-plans/:id/adopt`。错误码、请求字段限制与硬边界见 [`docs/phase-4-testing.md`](docs/phase-4-testing.md)。
 
 ## 设计要点
 
 - 会话令牌形如 `diet_<32 字节 base64url>`，仅在 Set-Cookie 中出现；数据库保存 64 位十六进制 SHA-256 摘要。
 - 创建用户和会话在同一个事务中完成；已有有效 Cookie 时直接恢复，不重复建用户。
 - 客户端不能指定 `user_id`；所有查询和写入都使用会话解析出的用户。
-- 餐食时间必须带时区偏移或 `Z`，后端存 `timestamptz`，查询按用户时区换算本地日边界。
+- 餐食/运动时间必须带时区偏移或 `Z`，后端存 `timestamptz`，查询按用户时区换算本地日边界；运动的跨日归属按 `started_at` 开始时间计算，与饮食记录同一套时区逻辑；报告的周/月/年区间同样按用户时区计算。
 - 营养只在“有食物引用 + 有克数”时计算；没有数据就保留 `NULL`，同时不写 `nutrition_source`。
+- 第二版硬边界：Agent 只提议、后端决定；模型不得生成营养值或直接写库；营养只来自食物库；草稿不计入报告；一个草稿最多生成一餐；未知营养/缺体重/未知活动消耗保持 `NULL`，不能当 0。
+- 第三版硬边界：运动记录同样只信任会话用户；运动时长只接受 1..1440 的整数分钟；运动消耗缺少可靠依据时 `estimated_energy_kcal` 与 `estimation_method` 成对写 `NULL`，运动 DTO 返回 `estimatedEnergyKcal: null` 与 `estimationMethod: null`；客户端不能提交热量字段；联合报告的饮食与运动分别按用户和时间区间聚合，不通过会重复计数的 join 合并。
+- 第四版硬边界：困扰、分析、计划、计划项的归属全部由服务端从匿名会话取得，跨会话与跨计划访问一律 404；文字 Agent 只做分析与计划草案生成，输出必须通过 strict zod 校验后后端才落库，失败/超时不写半成品且可重试；近 7 天饮食/运动摘要默认不纳入，只有用户显式勾选（`includeRecentSummary === true`）才计算本人窗口统计，未勾选时数据库保持 SQL `NULL` 并由 CHECK 约束强制成对一致；计划中的运动只存在于 `weekly_plan_items`，不写入 `activity_logs`、不改变实际运动记录与报告；草稿至少保留一项，采用后在事务内行锁下只生效一次，重复/并发采用不产生第二次写入，采用后草稿改删被拒绝。
+- 确认请求 strict zod 拒绝客户端夹带营养字段；草稿候选原始 `candidates` 不被确认覆盖；确认后的餐食 `source='photo'`，手动餐食 `source='manual'`。
 - 数据库同时有 CHECK 约束和应用层 zod 校验；RLS 已开启，服务端角色因没有 policy 而绕过，匿名密钥无法直接读写。
 
 ## 已知边界
 
 - 第一版只支持同一浏览器的匿名身份；清除 Cookie 等于换新用户，尚不支持账号绑定或跨设备同步。
 - 自定义食物没有营养来源，只记录名称、克数和份量说明。
-- 照片识别、运动记录、报表尚未接入，但表结构和保存入口已为照片草稿预留。
+- 第二版已实现拍照记餐草稿/确认链路和报告聚合/降级，但**真实视觉模型与报告模型适配器尚未实现、真实模型联调未执行**；测试使用 Fake Agent。
+- 图片目前用本地 `LocalImageStore`（`backend/.local-storage/meal-images`）保存，尚未接入 Supabase 私有存储、限流、真实图片重编码/去 EXIF/最长边压缩。
+- 第三版运动记录只保存活动类型、开始时间、时长与可选强度；**运动热量估算尚未实现**（缺少可靠体重/MET/计算版本依据），因此所有新记录的运动消耗保持 `NULL`，报告中的 `activityEnergyKcalKnown` 为 `null` 并明确标注“未知、未按 0 计”。
+- 报告已独立为 `/reports` 页面，前端提供“本周/本月”切换并通过 `?anchor=` 锚定基准日期；`year` 周期接口已支持并有 API 测试，但页面暂未提供“本年”切换按钮，也没有按月/按年的历史报告浏览列表（只能通过基准日期或 URL 查看对应时段）。
+- 第五版前端使用 history 路由：Vite 开发/测试服务器已自动回退到 `index.html`；生产环境静态托管若未配置“非静态资源请求回退到 `index.html`”，刷新或直达 `/meals/new`、`/concerns/:id/plan` 等子路径会 404（需在托管层或反向代理配置 fallback，并继续把 `/api` 转发给后端）。
+- 第四版真实文字模型适配器尚未实现，`TEXT_PROVIDER` 目前仅支持 `fake`；真实视觉/报告/文字模型联调均未执行。
+- 困扰的编辑/删除与分析与困扰计划已拆分为 `/concerns/:id` 与 `/concerns/:id/plan` 两个页面，但每个页面仍只展示最新一条分析与最新创建的一份计划：同一困扰可多次分析或生成计划，暂不支持切换到历史分析/旧计划，也不支持取消采用、删除整份计划或编辑/删除分析结果；困扰列表暂无分页、搜索或状态筛选。
 - 时区在会话创建/更新时写入用户记录；跨时区旅行后重新打开页面会按浏览器时区更新。
