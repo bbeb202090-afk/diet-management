@@ -1,30 +1,24 @@
-import "dotenv/config";
-import express from "express";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "./generated/prisma/client";
+import { createApp } from "./src/app";
+import { config } from "./src/config";
+import { disconnectPrisma } from "./src/db";
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
-  throw new Error("缺少 DATABASE_URL，请检查后端 .env");
+const app = createApp();
+const server = app.listen(config.port, config.host, () => {
+  console.log(`后端已启动：http://${config.host}:${config.port}`);
+});
+
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  console.log(`收到 ${signal}，正在关闭...`);
+  server.close(async () => {
+    await disconnectPrisma();
+    process.exit(0);
+  });
 }
 
-const adapter = new PrismaPg({ connectionString }, { schema: "diet" });
-const prisma = new PrismaClient({ adapter });
-const app = express();
-
-app.get("/api/foods", async (_request, response) => {
-  try {
-    const foods = await prisma.foods.findMany({
-      orderBy: { name: "asc" },
-      take: 50,
-    });
-    response.json(foods);
-  } catch (error) {
-    console.error("读取食物列表失败", error);
-    response.status(500).json({ message: "读取食物列表失败" });
-  }
-});
-
-app.listen(3000, "127.0.0.1", () => {
-  console.log("后端已启动：http://127.0.0.1:3000");
-});
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
