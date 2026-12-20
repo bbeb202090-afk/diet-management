@@ -1,0 +1,937 @@
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import request from "supertest";
+import { beforeAll, describe, expect, it } from "vitest";
+
+// This suite talks to the standalone test backend on :3001, started with
+// `npm run start:test` so FakeReportAgent / FakeVisionAgent are injected into
+// that process. Nothing here mocks modules; every request is real HTTP and
+// every number is aggregated by PostgreSQL + backend code.
+const base = process.env.TEST_API_BASE ?? "http://127.0.0.1:3001";
+const anchor = "2026-12-09";
+const fixturePath = fileURLToPath(new URL("./fixtures/meal.png", import.meta.url));
+const mealImage = fs.readFileSync(fixturePath);
+
+type ApiClient = ReturnType<typeof request.agent>;
+type Period = "week" | "month" | "year";
+
+type Metrics = {
+  mealCount: number;
+  mealCountByType: Record<"breakfast" | "lunch" | "dinner" | "snack", number>;
+  recordedDays: number;
+  completeDays: number;
+  partialDays: number;
+  itemCount: number;
+  itemsWithKnownEnergy: number;
+  itemsWithUnknownEnergy: number;
+  nutritionCoveragePct: number | null;
+  energyKcalKnown: number | null;
+  proteinGKnown: number | null;
+  carbsGKnown: number | null;
+  fatGKnown: number | null;
+  vegetableDays: number;
+  photoMealCount: number;
+  manualMealCount: number;
+  activitySessions: number;
+  activityMinutes: number;
+  activityDays: number;
+  activityEnergyKcalKnown: number | null;
+};
+
+type ActivityStats = {
+  activitySessions: number;
+  activityMinutes: number;
+  activityDays: number;
+  activityEnergyKcalKnown: number | null;
+};
+
+type DietStats = Omit<
+  Metrics,
+  | "activitySessions"
+  | "activityMinutes"
+  | "activityDays"
+  | "activityEnergyKcalKnown"
+>;
+
+type ReportBody = {
+  period: Period;
+  range: { start: string; end: string; timeZone: string };
+  empty: boolean;
+  diet: DietStats;
+  activity: ActivityStats;
+  metrics: Metrics;
+  habits: {
+    recordedDays: number;
+    completeDays: number;
+    vegetableDays: number;
+    nutritionCoveragePct: number | null;
+    activityDays: number;
+    evidence: {
+      recordedDates: string[];
+      vegetableDates: string[];
+      activityDates: string[];
+    };
+  };
+  narrative: {
+    status: string;
+    headline: string;
+    sections: Array<{ key: string; metricKeys: string[]; text: string }>;
+    caveats: string[];
+    disclaimer: string;
+  };
+};
+
+type FoodDto = {
+  id: string;
+  name: string;
+  kcal_per_100g: number | null;
+  protein_g_per_100g: number | null;
+  carbs_g_per_100g: number | null;
+  fat_g_per_100g: number | null;
+};
+
+async function newSession(): Promise<ApiClient> {
+  const client = request.agent(base);
+  const res = await client.post("/api/session").send({});
+  expect([200, 201, 204]).toContain(res.status);
+  expect(res.headers["set-cookie"]).toBeTruthy();
+  return client;
+}
+
+async function fetchFoods(): Promise<Map<string, FoodDto>> {
+  const res = await request(base).get("/api/foods").expect(200);
+  const foods = res.body as FoodDto[];
+  expect(Array.isArray(foods)).toBe(true);
+  return new Map(foods.map((food) => [food.name, food]));
+}
+
+function foodItem(foods: Map<string, FoodDto>, name: string, grams: number) {
+  const food = foods.get(name);
+  expect(food, `food library should contain ${name}`).toBeTruthy();
+  return { foodId: food!.id, name, portionGrams: grams };
+}
+
+async function addMeal(
+  client: ApiClient,
+  payload: {
+    mealType: "breakfast" | "lunch" | "dinner" | "snack";
+    eatenAt: string;
+    items: Array<Record<string, unknown>>;
+  },
+): Promise<Record<string, unknown>> {
+  const res = await client.post("/api/meals").send(payload).expect(201);
+  return res.body as Record<string, unknown>;
+}
+
+async function addActivity(
+  client: ApiClient,
+  payload: {
+    activityType: string;
+    startedAt: string;
+    durationMinutes: number;
+    intensity?: "light" | "moderate" | "vigorous";
+  },
+): Promise<Record<string, unknown>> {
+  const res = await client.post("/api/activities").send(payload).expect(201);
+  return res.body as Record<string, unknown>;
+}
+
+async function uploadDraft(client: ApiClient, filename = "meal.png") {
+  const res = await client
+    .post("/api/meal-drafts")
+    .attach("image", mealImage, { filename, contentType: "image/png" })
+    .expect(201);
+  return res.body as {
+    id: string;
+    status: string;
+    candidates: Array<{
+      candidateId: string;
+      name: string;
+      match: { status: string; foodId: string | null };
+    }>;
+  };
+}
+
+async function getReport(
+  client: ApiClient,
+  period: Period,
+  anchorDate: string,
+  headers: Record<string, string> = {},
+): Promise<ReportBody> {
+  let http = client.get("/api/reports").query({ period, anchor: anchorDate });
+  for (const [name, value] of Object.entries(headers)) {
+    http = http.set(name, value);
+  }
+  const res = await http.expect(200).expect("Content-Type", /json/);
+  return res.body as ReportBody;
+}
+
+function expectWeekMetrics(metrics: Metrics) {
+  expect(metrics).toEqual({
+    mealCount: 4,
+    mealCountByType: { breakfast: 1, lunch: 2, dinner: 1, snack: 0 },
+    recordedDays: 2,
+    completeDays: 1,
+    partialDays: 1,
+    itemCount: 5,
+    itemsWithKnownEnergy: 4,
+    itemsWithUnknownEnergy: 1,
+    nutritionCoveragePct: 80,
+    // 米饭150g 174 + 米饭100g 116 + 鸡胸肉100g 133 + 苹果200g 104 = 527
+    energyKcalKnown: 527,
+    proteinGKnown: 31.7,
+    carbsGKnown: 92.35,
+    fatGKnown: 3.65,
+    vegetableDays: 0,
+    photoMealCount: 1,
+    manualMealCount: 3,
+    // 2026-12-07 三次运动：快走 30 + 步行 20 + 骑行 40 = 90 分钟，运动 1 天
+    activitySessions: 3,
+    activityMinutes: 90,
+    activityDays: 1,
+    activityEnergyKcalKnown: null,
+  });
+}
+
+const expectWeekActivity = {
+  activitySessions: 3,
+  activityMinutes: 90,
+  activityDays: 1,
+  activityEnergyKcalKnown: null,
+} satisfies ActivityStats;
+
+const expectWeekDiet = {
+  mealCount: 4,
+  mealCountByType: { breakfast: 1, lunch: 2, dinner: 1, snack: 0 },
+  recordedDays: 2,
+  completeDays: 1,
+  partialDays: 1,
+  itemCount: 5,
+  itemsWithKnownEnergy: 4,
+  itemsWithUnknownEnergy: 1,
+  nutritionCoveragePct: 80,
+  energyKcalKnown: 527,
+  proteinGKnown: 31.7,
+  carbsGKnown: 92.35,
+  fatGKnown: 3.65,
+  vegetableDays: 0,
+  photoMealCount: 1,
+  manualMealCount: 3,
+} satisfies DietStats;
+
+describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agent）", () => {
+  let alice: ApiClient;
+  let bob: ApiClient;
+
+  beforeAll(async () => {
+    const foods = await fetchFoods();
+    alice = await newSession();
+    bob = await newSession();
+
+    const session = await alice.get("/api/session").expect(200);
+    expect(session.body.user.timeZone).toBe("Asia/Shanghai");
+
+    // ---- Alice：区间内餐食（全部手动 + 一餐拍照确认） ----
+    // 2026-11-30 属于 2026 年，但不属于 12 月，也不属于 12-07 开始的那一周。
+    await addMeal(alice, {
+      mealType: "breakfast",
+      eatenAt: "2026-11-30T08:00:00+08:00",
+      items: [foodItem(foods, "米饭", 100)],
+    });
+    // 2026-12-03 属于 12 月，但不属于 12-07 开始的那一周。
+    await addMeal(alice, {
+      mealType: "lunch",
+      eatenAt: "2026-12-03T12:00:00+08:00",
+      items: [foodItem(foods, "米饭", 100)],
+    });
+    // 2026-12-07（周一）：早午晚齐全的一天。
+    await addMeal(alice, {
+      mealType: "breakfast",
+      eatenAt: "2026-12-07T08:00:00+08:00",
+      items: [foodItem(foods, "苹果", 200)],
+    });
+    await addMeal(alice, {
+      mealType: "lunch",
+      eatenAt: "2026-12-07T12:00:00+08:00",
+      items: [foodItem(foods, "鸡胸肉", 100)],
+    });
+    await addMeal(alice, {
+      mealType: "dinner",
+      eatenAt: "2026-12-07T18:30:00+08:00",
+      items: [foodItem(foods, "米饭", 100)],
+    });
+
+    // 2026-12-10 午餐由草稿确认：米饭 150g（匹配食物库）+ 自定义“神秘汤”仅文字份量。
+    const draft = await uploadDraft(alice, "report-photo-meal.png");
+    const riceCandidate = draft.candidates.find(
+      (candidate) => candidate.name === "米饭",
+    );
+    expect(riceCandidate).toBeTruthy();
+    expect(riceCandidate!.match.status).toBe("matched");
+
+    const confirmed = await alice
+      .post(`/api/meal-drafts/${draft.id}/confirm`)
+      .send({
+        mealType: "lunch",
+        eatenAt: "2026-12-10T12:15:00+08:00",
+        items: [
+          {
+            candidateId: riceCandidate!.candidateId,
+            foodId: riceCandidate!.match.foodId,
+            name: "米饭",
+            portionGrams: 150,
+          },
+          {
+            name: "神秘汤",
+            portionNote: "一碗",
+          },
+        ],
+      })
+      .expect(201);
+    expect(Array.isArray(confirmed.body.items)).toBe(true);
+    expect(confirmed.body.items).toHaveLength(2);
+
+    // ---- Alice：未确认草稿（不得计入报告） ----
+    const unconfirmed = await uploadDraft(alice, "report-unconfirmed.png");
+    expect(unconfirmed.status).toBe("ready");
+
+    // ---- Alice：2026 年边界之外的餐食（不得计入 2026 年报） ----
+    // 2025-12-31 23:59:59+08:00 在 2026-01-01 00:00:00+08:00 之前
+    await addMeal(alice, {
+      mealType: "lunch",
+      eatenAt: "2025-12-31T23:59:59+08:00",
+      items: [foodItem(foods, "米饭", 100)],
+    });
+    // 2027-01-01 00:00:00+08:00 正好等于 2026 年半开区间的右端点
+    await addMeal(alice, {
+      mealType: "breakfast",
+      eatenAt: "2027-01-01T00:00:00+08:00",
+      items: [foodItem(foods, "米饭", 100)],
+    });
+
+    // ---- Alice：本周运动（同一天三次，均无可靠热量估算） ----
+    await addActivity(alice, {
+      activityType: "brisk_walking",
+      startedAt: "2026-12-07T07:00:00+08:00",
+      durationMinutes: 30,
+      intensity: "moderate",
+    });
+    await addActivity(alice, {
+      activityType: "walking",
+      startedAt: "2026-12-07T19:00:00+08:00",
+      durationMinutes: 20,
+      intensity: "light",
+    });
+    await addActivity(alice, {
+      activityType: "cycling",
+      startedAt: "2026-12-07T20:00:00+08:00",
+      durationMinutes: 40,
+      intensity: "moderate",
+    });
+
+    // ---- Bob：本周内的一餐和一次运动（均不得出现在 Alice 的报告里） ----
+    await addMeal(bob, {
+      mealType: "lunch",
+      eatenAt: "2026-12-10T12:15:00+08:00",
+      items: [foodItem(foods, "米饭", 200)],
+    });
+    await addActivity(bob, {
+      activityType: "running",
+      startedAt: "2026-12-10T18:00:00+08:00",
+      durationMinutes: 60,
+      intensity: "vigorous",
+    });
+  });
+
+  it("week 报告：只统计本人本周已确认餐食，并保留未知营养缺口", async () => {
+    const report = await getReport(alice, "week", anchor);
+
+    expect(report.period).toBe("week");
+    expect(report.range).toEqual({
+      start: "2026-12-07",
+      end: "2026-12-14",
+      timeZone: "Asia/Shanghai",
+    });
+    expect(report.empty).toBe(false);
+    expectWeekMetrics(report.metrics);
+    expect(report.diet).toEqual(expectWeekDiet);
+    expect(report.activity).toEqual(expectWeekActivity);
+    expect(report.habits).toEqual({
+      recordedDays: 2,
+      completeDays: 1,
+      vegetableDays: 0,
+      nutritionCoveragePct: 80,
+      activityDays: 1,
+      evidence: {
+        recordedDates: ["2026-12-07", "2026-12-10"],
+        vegetableDates: [],
+        activityDates: ["2026-12-07"],
+      },
+    });
+  });
+
+  it("拍照确认的文字份量记录：缺少克数和食物库营养时保持 NULL，不当作 0", async () => {
+    const res = await alice
+      .get("/api/meals")
+      .query({ date: "2026-12-10" })
+      .expect(200);
+    const meals = res.body as Array<{
+      items: Array<Record<string, unknown>>;
+    }>;
+    expect(meals).toHaveLength(1);
+    expect(meals[0]!.items).toHaveLength(2);
+
+    const soup = meals[0]!.items.find((item) => item.foodName === "神秘汤");
+    expect(soup).toBeTruthy();
+    expect(soup).toMatchObject({
+      foodId: null,
+      portionGrams: null,
+      portionNote: "一碗",
+      nutritionSource: null,
+      energyKcal: null,
+      proteinG: null,
+      carbsG: null,
+      fatG: null,
+    });
+
+    const rice = meals[0]!.items.find((item) => item.foodName === "米饭");
+    expect(rice).toMatchObject({ portionGrams: 150, energyKcal: 174 });
+
+    // 报告里未知那条只计入 unknown 数，覆盖率是 4/5，而不是把未知当 0 后仍算 100%。
+    const report = await getReport(alice, "week", anchor);
+    expect(report.metrics.itemsWithUnknownEnergy).toBe(1);
+    expect(report.metrics.itemsWithKnownEnergy).toBe(4);
+    expect(report.metrics.nutritionCoveragePct).toBe(80);
+    expect(report.metrics.energyKcalKnown).toBe(527);
+  });
+
+  it("month 与 year 报告：同一聚合逻辑，按自然月和自然年汇总且不串入区间外餐食", async () => {
+    const month = await getReport(alice, "month", anchor);
+    expect(month.period).toBe("month");
+    expect(month.range).toEqual({
+      start: "2026-12-01",
+      end: "2027-01-01",
+      timeZone: "Asia/Shanghai",
+    });
+    expect(month.empty).toBe(false);
+    expect(month.metrics).toEqual({
+      mealCount: 5,
+      mealCountByType: { breakfast: 1, lunch: 3, dinner: 1, snack: 0 },
+      recordedDays: 3,
+      completeDays: 1,
+      partialDays: 2,
+      itemCount: 6,
+      itemsWithKnownEnergy: 5,
+      itemsWithUnknownEnergy: 1,
+      nutritionCoveragePct: 83.3,
+      // 527 + 米饭100g(116) = 643
+      energyKcalKnown: 643,
+      proteinGKnown: 34.3,
+      carbsGKnown: 118.25,
+      fatGKnown: 3.95,
+      vegetableDays: 0,
+      photoMealCount: 1,
+      manualMealCount: 4,
+      activitySessions: 3,
+      activityMinutes: 90,
+      activityDays: 1,
+      activityEnergyKcalKnown: null,
+    });
+    expect(month.activity).toEqual(expectWeekActivity);
+    expect(month.diet.mealCount).toBe(5);
+    expect(month.habits).toEqual({
+      recordedDays: 3,
+      completeDays: 1,
+      vegetableDays: 0,
+      nutritionCoveragePct: 83.3,
+      activityDays: 1,
+      evidence: {
+        recordedDates: ["2026-12-03", "2026-12-07", "2026-12-10"],
+        vegetableDates: [],
+        activityDates: ["2026-12-07"],
+      },
+    });
+
+    const year = await getReport(alice, "year", anchor);
+    expect(year.period).toBe("year");
+    expect(year.range).toEqual({
+      start: "2026-01-01",
+      end: "2027-01-01",
+      timeZone: "Asia/Shanghai",
+    });
+    expect(year.empty).toBe(false);
+    expect(year.metrics).toEqual({
+      mealCount: 6,
+      mealCountByType: { breakfast: 2, lunch: 3, dinner: 1, snack: 0 },
+      recordedDays: 4,
+      completeDays: 1,
+      partialDays: 3,
+      itemCount: 7,
+      itemsWithKnownEnergy: 6,
+      itemsWithUnknownEnergy: 1,
+      nutritionCoveragePct: 85.7,
+      // 643 + 米饭100g(116) = 759
+      energyKcalKnown: 759,
+      proteinGKnown: 36.9,
+      carbsGKnown: 144.15,
+      fatGKnown: 4.25,
+      vegetableDays: 0,
+      photoMealCount: 1,
+      manualMealCount: 5,
+      activitySessions: 3,
+      activityMinutes: 90,
+      activityDays: 1,
+      activityEnergyKcalKnown: null,
+    });
+    expect(year.activity).toEqual(expectWeekActivity);
+    expect(year.diet.mealCount).toBe(6);
+    expect(year.habits).toEqual({
+      recordedDays: 4,
+      completeDays: 1,
+      vegetableDays: 0,
+      nutritionCoveragePct: 85.7,
+      activityDays: 1,
+      evidence: {
+        recordedDates: [
+          "2026-11-30",
+          "2026-12-03",
+          "2026-12-07",
+          "2026-12-10",
+        ],
+        vegetableDates: [],
+        activityDates: ["2026-12-07"],
+      },
+    });
+  });
+
+  it("week 采用用户时区的半开区间 [周一 00:00, 下周一 00:00)", async () => {
+    const client = await newSession();
+    const customMeal = (mealType: "breakfast" | "lunch" | "dinner", eatenAt: string) =>
+      addMeal(client, {
+        mealType,
+        eatenAt,
+        items: [{ name: "边界测试餐", portionNote: "一份" }],
+      });
+
+    // 上周日最后一秒 -> 不在本周
+    await customMeal("breakfast", "2026-12-06T23:59:59+08:00");
+    // 本周一 00:00 整 -> 在本周
+    await customMeal("lunch", "2026-12-07T00:00:00+08:00");
+    // 本周日最后一秒 -> 在本周
+    await customMeal("dinner", "2026-12-13T23:59:59+08:00");
+    // 下周一 00:00 整 -> 不在本周
+    await customMeal("breakfast", "2026-12-14T00:00:00+08:00");
+
+    // 运动使用同一套半开区间。
+    await addActivity(client, {
+      activityType: "walking",
+      startedAt: "2026-12-06T23:59:59+08:00",
+      durationMinutes: 10,
+    });
+    await addActivity(client, {
+      activityType: "walking",
+      startedAt: "2026-12-07T00:00:00+08:00",
+      durationMinutes: 10,
+    });
+    await addActivity(client, {
+      activityType: "brisk_walking",
+      startedAt: "2026-12-13T23:59:59+08:00",
+      durationMinutes: 20,
+    });
+    await addActivity(client, {
+      activityType: "walking",
+      startedAt: "2026-12-14T00:00:00+08:00",
+      durationMinutes: 10,
+    });
+
+    const week = await getReport(client, "week", anchor);
+    expect(week.range).toEqual({
+      start: "2026-12-07",
+      end: "2026-12-14",
+      timeZone: "Asia/Shanghai",
+    });
+    expect(week.metrics.mealCount).toBe(2);
+    expect(week.metrics.recordedDays).toBe(2);
+    expect(week.metrics.completeDays).toBe(0);
+    expect(week.metrics.partialDays).toBe(2);
+    expect(week.metrics.itemCount).toBe(2);
+    expect(week.metrics.itemsWithKnownEnergy).toBe(0);
+    expect(week.metrics.itemsWithUnknownEnergy).toBe(2);
+    // 全部未知：合计保持 null，不把未知当作 0。
+    expect(week.metrics.energyKcalKnown).toBeNull();
+    expect(week.metrics.proteinGKnown).toBeNull();
+    expect(week.metrics.carbsGKnown).toBeNull();
+    expect(week.metrics.fatGKnown).toBeNull();
+    expect(week.habits.evidence.recordedDates).toEqual([
+      "2026-12-07",
+      "2026-12-13",
+    ]);
+
+    // 本周内两次运动（10 + 20），边界外两次不计入。
+    expect(week.metrics.activitySessions).toBe(2);
+    expect(week.metrics.activityMinutes).toBe(30);
+    expect(week.metrics.activityDays).toBe(2);
+    expect(week.activity).toEqual({
+      activitySessions: 2,
+      activityMinutes: 30,
+      activityDays: 2,
+      activityEnergyKcalKnown: null,
+    });
+    expect(week.habits.activityDays).toBe(2);
+    expect(week.habits.evidence.activityDates).toEqual([
+      "2026-12-07",
+      "2026-12-13",
+    ]);
+
+    // 同样的四餐、四次运动都在 2026 年 12 月内。
+    const month = await getReport(client, "month", anchor);
+    expect(month.metrics.mealCount).toBe(4);
+    expect(month.metrics.recordedDays).toBe(4);
+    expect(month.metrics.activitySessions).toBe(4);
+    expect(month.metrics.activityMinutes).toBe(50);
+    expect(month.metrics.activityDays).toBe(4);
+  });
+
+  it("同一天两餐、三次运动：联合报告分别汇总，不因餐食与运动组合产生重复计数", async () => {
+    const client = await newSession();
+    const day = "2026-12-08";
+
+    await addMeal(client, {
+      mealType: "breakfast",
+      eatenAt: `${day}T08:00:00+08:00`,
+      items: [{ name: "联合早餐", portionNote: "一份" }],
+    });
+    await addMeal(client, {
+      mealType: "lunch",
+      eatenAt: `${day}T12:00:00+08:00`,
+      items: [{ name: "联合午餐", portionNote: "一份" }],
+    });
+    await addActivity(client, {
+      activityType: "brisk_walking",
+      startedAt: `${day}T08:30:00+08:00`,
+      durationMinutes: 30,
+      intensity: "moderate",
+    });
+    await addActivity(client, {
+      activityType: "walking",
+      startedAt: `${day}T12:30:00+08:00`,
+      durationMinutes: 20,
+      intensity: "light",
+    });
+    await addActivity(client, {
+      activityType: "cycling",
+      startedAt: `${day}T18:00:00+08:00`,
+      durationMinutes: 40,
+      intensity: "moderate",
+    });
+
+    for (const period of ["week", "month"] as const) {
+      const report = await getReport(client, period, anchor);
+
+      expect(report.period).toBe(period);
+      expect(report.empty).toBe(false);
+      // 两次餐食就是 2，不是 2 × 3 = 6；三次运动就是 3，也不是 3 × 2 = 6。
+      expect(report.metrics).toMatchObject({
+        mealCount: 2,
+        mealCountByType: { breakfast: 1, lunch: 1, dinner: 0, snack: 0 },
+        recordedDays: 1,
+        completeDays: 0,
+        partialDays: 1,
+        itemCount: 2,
+        itemsWithKnownEnergy: 0,
+        itemsWithUnknownEnergy: 2,
+        nutritionCoveragePct: 0,
+        energyKcalKnown: null,
+        activitySessions: 3,
+        activityMinutes: 90,
+        activityDays: 1,
+        activityEnergyKcalKnown: null,
+      });
+      expect(report.diet).toMatchObject({
+        mealCount: 2,
+        recordedDays: 1,
+        itemCount: 2,
+        nutritionCoveragePct: 0,
+        energyKcalKnown: null,
+      });
+      expect(report.activity).toEqual({
+        activitySessions: 3,
+        activityMinutes: 90,
+        activityDays: 1,
+        activityEnergyKcalKnown: null,
+      });
+      expect(report.habits.activityDays).toBe(1);
+      expect(report.habits.evidence.activityDates).toEqual([day]);
+
+      expect(report.narrative.status).toBe("ok");
+      expect(report.narrative.headline.trim().length).toBeGreaterThan(0);
+      const referencedKeys = report.narrative.sections.flatMap(
+        (section) => section.metricKeys,
+      );
+      expect(referencedKeys).toContain("mealCount");
+      expect(referencedKeys).toContain("activitySessions");
+      expect(referencedKeys).toContain("activityMinutes");
+    }
+  });
+
+  it("只有饮食记录时：联合报告正常生成，运动统计为 0 且消耗保持 NULL", async () => {
+    const client = await newSession();
+    await addMeal(client, {
+      mealType: "breakfast",
+      eatenAt: "2026-12-09T08:00:00+08:00",
+      items: [{ name: "只有饮食", portionNote: "一份" }],
+    });
+
+    const report = await getReport(client, "week", anchor);
+    expect(report.empty).toBe(false);
+    expect(report.metrics).toMatchObject({
+      mealCount: 1,
+      recordedDays: 1,
+      completeDays: 0,
+      partialDays: 1,
+      itemCount: 1,
+      itemsWithUnknownEnergy: 1,
+      activitySessions: 0,
+      activityMinutes: 0,
+      activityDays: 0,
+      activityEnergyKcalKnown: null,
+    });
+    expect(report.diet.mealCount).toBe(1);
+    expect(report.activity).toEqual({
+      activitySessions: 0,
+      activityMinutes: 0,
+      activityDays: 0,
+      activityEnergyKcalKnown: null,
+    });
+    expect(report.habits.recordedDays).toBe(1);
+    expect(report.habits.activityDays).toBe(0);
+    expect(report.habits.evidence.activityDates).toEqual([]);
+    expect(report.narrative.status).toBe("ok");
+    expect(report.narrative.headline.trim().length).toBeGreaterThan(0);
+    expect(report.narrative.sections.length).toBeGreaterThan(0);
+    const referencedKeys = report.narrative.sections.flatMap(
+      (section) => section.metricKeys,
+    );
+    expect(referencedKeys).toContain("mealCount");
+    expect(referencedKeys).not.toContain("activitySessions");
+
+    // Even when the narrative Agent fails, diet + activity stats survive.
+    const degraded = await getReport(client, "week", anchor, {
+      "x-test-report": "fail",
+    });
+    expect(degraded.metrics).toEqual(report.metrics);
+    expect(degraded.diet).toEqual(report.diet);
+    expect(degraded.activity).toEqual(report.activity);
+    expect(degraded.narrative.status).toBe("unavailable");
+  });
+
+  it("只有运动记录时：联合报告正常生成，饮食统计为 0 且运动分钟数准确", async () => {
+    const client = await newSession();
+    await addActivity(client, {
+      activityType: "brisk_walking",
+      startedAt: "2026-12-09T08:00:00+08:00",
+      durationMinutes: 30,
+      intensity: "moderate",
+    });
+
+    const report = await getReport(client, "week", anchor);
+    expect(report.empty).toBe(false);
+    expect(report.metrics).toMatchObject({
+      mealCount: 0,
+      recordedDays: 0,
+      completeDays: 0,
+      partialDays: 0,
+      itemCount: 0,
+      itemsWithKnownEnergy: 0,
+      itemsWithUnknownEnergy: 0,
+      nutritionCoveragePct: null,
+      energyKcalKnown: null,
+      proteinGKnown: null,
+      carbsGKnown: null,
+      fatGKnown: null,
+      photoMealCount: 0,
+      manualMealCount: 0,
+      activitySessions: 1,
+      activityMinutes: 30,
+      activityDays: 1,
+      activityEnergyKcalKnown: null,
+    });
+    expect(report.diet.mealCount).toBe(0);
+    expect(report.diet.nutritionCoveragePct).toBeNull();
+    expect(report.activity).toEqual({
+      activitySessions: 1,
+      activityMinutes: 30,
+      activityDays: 1,
+      activityEnergyKcalKnown: null,
+    });
+    expect(report.habits).toEqual({
+      recordedDays: 0,
+      completeDays: 0,
+      vegetableDays: 0,
+      nutritionCoveragePct: null,
+      activityDays: 1,
+      evidence: {
+        recordedDates: [],
+        vegetableDates: [],
+        activityDates: ["2026-12-09"],
+      },
+    });
+    expect(report.narrative.status).toBe("ok");
+    expect(report.narrative.headline.trim().length).toBeGreaterThan(0);
+    expect(report.narrative.sections.length).toBeGreaterThan(0);
+    const referencedKeys = report.narrative.sections.flatMap(
+      (section) => section.metricKeys,
+    );
+    expect(referencedKeys).not.toContain("mealCount");
+    expect(referencedKeys).toContain("activitySessions");
+    expect(referencedKeys).toContain("activityMinutes");
+    expect(referencedKeys).toContain("activityDays");
+
+    const degraded = await getReport(client, "week", anchor, {
+      "x-test-report": "fail",
+    });
+    expect(degraded.metrics).toEqual(report.metrics);
+    expect(degraded.metrics.activityMinutes).toBe(30);
+    expect(degraded.diet).toEqual(report.diet);
+    expect(degraded.activity).toEqual(report.activity);
+    expect(degraded.narrative.status).toBe("unavailable");
+  });
+
+  it("空时段返回空状态，即便报告 Agent 被设置为失败也不会变成不可用", async () => {
+    const client = await newSession();
+    const report = await getReport(client, "week", anchor, {
+      "x-test-report": "fail",
+    });
+
+    expect(report.empty).toBe(true);
+    expect(report.metrics).toEqual({
+      mealCount: 0,
+      mealCountByType: { breakfast: 0, lunch: 0, dinner: 0, snack: 0 },
+      recordedDays: 0,
+      completeDays: 0,
+      partialDays: 0,
+      itemCount: 0,
+      itemsWithKnownEnergy: 0,
+      itemsWithUnknownEnergy: 0,
+      nutritionCoveragePct: null,
+      energyKcalKnown: null,
+      proteinGKnown: null,
+      carbsGKnown: null,
+      fatGKnown: null,
+      vegetableDays: 0,
+      photoMealCount: 0,
+      manualMealCount: 0,
+      activitySessions: 0,
+      activityMinutes: 0,
+      activityDays: 0,
+      activityEnergyKcalKnown: null,
+    });
+    expect(report.diet).toMatchObject({
+      mealCount: 0,
+      recordedDays: 0,
+      itemCount: 0,
+      nutritionCoveragePct: null,
+      energyKcalKnown: null,
+    });
+    expect(report.activity).toEqual({
+      activitySessions: 0,
+      activityMinutes: 0,
+      activityDays: 0,
+      activityEnergyKcalKnown: null,
+    });
+    expect(report.habits).toEqual({
+      recordedDays: 0,
+      completeDays: 0,
+      vegetableDays: 0,
+      nutritionCoveragePct: null,
+      activityDays: 0,
+      evidence: {
+        recordedDates: [],
+        vegetableDates: [],
+        activityDates: [],
+      },
+    });
+    expect(report.narrative.status).toBe("empty");
+    expect(report.narrative.sections).toEqual([]);
+    expect(Array.isArray(report.narrative.caveats)).toBe(true);
+    expect(typeof report.narrative.disclaimer).toBe("string");
+  });
+
+  it("报告文字 Agent 失败时仍返回 200 和已算好的统计，仅将解读标记为不可用", async () => {
+    const normal = await getReport(alice, "week", anchor);
+    const degraded = await getReport(alice, "week", anchor, {
+      "x-test-report": "fail",
+    });
+
+    expect(degraded.empty).toBe(false);
+    expect(degraded.range).toEqual(normal.range);
+    expect(degraded.metrics).toEqual(normal.metrics);
+    expect(degraded.habits).toEqual(normal.habits);
+    expect(degraded.diet).toEqual(normal.diet);
+    expect(degraded.activity).toEqual(normal.activity);
+    expectWeekMetrics(degraded.metrics);
+    expect(degraded.activity).toEqual(expectWeekActivity);
+
+    expect(degraded.narrative.status).toBe("unavailable");
+    expect(degraded.narrative.sections).toEqual([]);
+    expect(typeof degraded.narrative.headline).toBe("string");
+    expect(degraded.narrative.caveats.length).toBeGreaterThan(0);
+    for (const caveat of degraded.narrative.caveats) {
+      expect(typeof caveat).toBe("string");
+    }
+    expect(typeof degraded.narrative.disclaimer).toBe("string");
+  });
+
+  it("自然语言解读只校验约定字段：结构、类型和指标键引用，不绑定具体措辞", async () => {
+    const report = await getReport(alice, "week", anchor);
+    const { narrative, metrics } = report;
+
+    expect(narrative).toBeTypeOf("object");
+    expect(narrative.status).toBe("ok");
+    expect(typeof narrative.headline).toBe("string");
+    expect(narrative.headline.trim().length).toBeGreaterThan(0);
+
+    expect(Array.isArray(narrative.sections)).toBe(true);
+    expect(narrative.sections.length).toBeGreaterThan(0);
+    // The Agent received both groups and referenced diet + activity metrics.
+    const referencedKeys = narrative.sections.flatMap(
+      (section) => section.metricKeys,
+    );
+    expect(referencedKeys).toContain("mealCount");
+    expect(referencedKeys).toContain("activitySessions");
+    expect(referencedKeys).toContain("activityMinutes");
+    const metricKeys = new Set(Object.keys(metrics));
+    for (const section of narrative.sections) {
+      expect(typeof section.key).toBe("string");
+      expect(section.key.trim().length).toBeGreaterThan(0);
+      expect(typeof section.text).toBe("string");
+      expect(section.text.trim().length).toBeGreaterThan(0);
+      expect(Array.isArray(section.metricKeys)).toBe(true);
+      expect(section.metricKeys.length).toBeGreaterThan(0);
+      // Agent 只能引用后端算出的指标键，不能自造指标。
+      for (const key of section.metricKeys) {
+        expect(metricKeys.has(key), `unknown metric key: ${key}`).toBe(true);
+      }
+    }
+
+    expect(Array.isArray(narrative.caveats)).toBe(true);
+    for (const caveat of narrative.caveats) {
+      expect(typeof caveat).toBe("string");
+    }
+    expect(typeof narrative.disclaimer).toBe("string");
+    expect(narrative.disclaimer.trim().length).toBeGreaterThan(0);
+  });
+
+  it("报告接口要求会话且拒绝不合法的 period", async () => {
+    await request(base)
+      .get("/api/reports")
+      .query({ period: "week", anchor })
+      .expect(401);
+
+    const client = await newSession();
+    await client
+      .get("/api/reports")
+      .query({ period: "decade", anchor })
+      .expect(422);
+  });
+});

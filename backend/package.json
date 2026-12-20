@@ -14,6 +14,10 @@
     "test:coverage": "vitest run --coverage",
     "pretest:coverage": "tsx scripts/ensure-test-db.ts",
     "test:db:start": "tsx scripts/ensure-test-db.ts",
+    "test:db:setup": "tsx scripts/ensure-test-db.ts && tsx scripts/prepare-test-db.ts",
+    "start:test": "tsx scripts/start-test-backend.ts",
+    "check:test-backend": "tsx scripts/check-test-backend.ts",
+    "test:api": "tsx scripts/check-test-backend.ts && vitest run --config vitest.http.config.mts --reporter=verbose",
     "prisma:generate": "prisma generate",
     "db:migrate": "tsx scripts/migrate.ts"
   },
@@ -25,6 +29,7 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
     "@types/luxon": "^3.7.6",
+    "@types/multer": "^2.3.0",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
@@ -42,6 +47,7 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "luxon": "^3.7.2",
+    "multer": "^2.5.0",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   }

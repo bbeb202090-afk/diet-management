@@ -18,6 +18,10 @@ model activity_logs {
   intensity             String?
   estimated_energy_kcal Decimal? @db.Decimal(10, 2)
   estimation_method     String?
+  activity_code         String?
+  met_value             Decimal? @db.Decimal(4, 2)
+  weight_kg             Decimal? @db.Decimal(5, 2)
+  calculation_version   String?
   created_at            DateTime @default(now()) @db.Timestamptz(6)
   users                 users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -26,18 +30,47 @@ model activity_logs {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model food_aliases {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  food_id          String   @db.Uuid
+  alias            String
+  normalized_alias String
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  foods            foods    @relation(fields: [food_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([food_id, normalized_alias], map: "food_aliases_food_alias_key")
+  @@index([normalized_alias], map: "food_aliases_normalized_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model food_recognition_drafts {
-  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  user_id          String     @db.Uuid
-  image_object_key String
-  model_name       String
-  candidates       Json
-  created_at       DateTime   @default(now()) @db.Timestamptz(6)
-  users            users      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  meal_logs        meal_logs?
+  id                  String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String     @db.Uuid
+  image_object_key    String
+  model_name          String
+  candidates          Json
+  status              String     @default("processing")
+  image_mime          String?
+  image_bytes         Int?
+  image_width         Int?
+  image_height        Int?
+  model_version       String?
+  prompt_version      String?
+  provider_request_id String?
+  latency_ms          Int?
+  error_code          String?
+  agent_meta          Json       @default("{}")
+  confirmed_at        DateTime?  @db.Timestamptz(6)
+  expires_at          DateTime   @db.Timestamptz(6)
+  updated_at          DateTime   @default(now()) @db.Timestamptz(6)
+  created_at          DateTime   @default(now()) @db.Timestamptz(6)
+  users               users      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  meal_logs           meal_logs?
 
   @@unique([user_id, id])
   @@index([user_id, created_at], map: "food_recognition_drafts_user_created_idx")
+  @@index([user_id, status, created_at], map: "food_recognition_drafts_user_status_idx")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -51,7 +84,9 @@ model foods {
   protein_g_per_100g Decimal?     @db.Decimal(6, 2)
   carbs_g_per_100g   Decimal?     @db.Decimal(6, 2)
   fat_g_per_100g     Decimal?     @db.Decimal(6, 2)
+  food_group         String?
   created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  food_aliases       food_aliases[]
   meal_items         meal_items[]
 
   @@index([name])
@@ -60,19 +95,23 @@ model foods {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model meal_items {
-  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  meal_id          String    @db.Uuid
-  food_id          String?   @db.Uuid
-  food_name        String
-  portion_grams    Decimal?  @db.Decimal(8, 2)
-  portion_note     String?
-  nutrition_source String?
-  energy_kcal      Decimal?  @db.Decimal(10, 2)
-  protein_g        Decimal?  @db.Decimal(10, 2)
-  carbs_g          Decimal?  @db.Decimal(10, 2)
-  fat_g            Decimal?  @db.Decimal(10, 2)
-  foods            foods?    @relation(fields: [food_id], references: [id], onUpdate: NoAction)
-  meal_logs        meal_logs @relation(fields: [meal_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  meal_id             String    @db.Uuid
+  food_id             String?   @db.Uuid
+  food_name           String
+  portion_grams       Decimal?  @db.Decimal(8, 2)
+  portion_note        String?
+  nutrition_source    String?
+  energy_kcal         Decimal?  @db.Decimal(10, 2)
+  protein_g           Decimal?  @db.Decimal(10, 2)
+  carbs_g             Decimal?  @db.Decimal(10, 2)
+  fat_g               Decimal?  @db.Decimal(10, 2)
+  position            Int       @default(0)
+  food_group          String?
+  cooking_style       String?
+  source_candidate_id String?
+  foods               foods?    @relation(fields: [food_id], references: [id], onUpdate: NoAction)
+  meal_logs           meal_logs @relation(fields: [meal_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([food_id], map: "meal_items_food_idx")
   @@index([meal_id], map: "meal_items_meal_idx")
@@ -86,6 +125,7 @@ model meal_logs {
   recognition_draft_id    String?                  @unique @db.Uuid
   meal_type               String
   eaten_at                DateTime                 @db.Timestamptz(6)
+  source                  String                   @default("manual")
   created_at              DateTime                 @default(now()) @db.Timestamptz(6)
   meal_items              meal_items[]
   users                   users                    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -102,10 +142,99 @@ model users {
   display_name            String
   time_zone               String                    @default("Asia/Shanghai")
   created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  weight_kg               Decimal?                  @db.Decimal(5, 2)
   activity_logs           activity_logs[]
+  concern_analyses        concern_analyses[]
+  concerns                concerns[]
   food_recognition_drafts food_recognition_drafts[]
   meal_logs               meal_logs[]
   sessions                sessions[]
+  weekly_plan_items       weekly_plan_items[]
+  weekly_plans            weekly_plans[]
+}
+
+/// 第四版：用户困扰，归属只来自匿名会话。该表含 CHECK 约束与 RLS。
+model concerns {
+  id               String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String              @db.Uuid
+  title            String
+  description      String
+  created_at       DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime            @default(now()) @db.Timestamptz(6)
+  concern_analyses concern_analyses[]
+  users            users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  weekly_plans     weekly_plans[]
+
+  @@unique([user_id, id], map: "concerns_user_id_id_key")
+  @@index([user_id, updated_at], map: "concerns_user_updated_idx")
+}
+
+/// 第四版：困扰的文字 Agent 分析结果，失败时不写库。该表含 CHECK 约束与 RLS。
+model concern_analyses {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String         @db.Uuid
+  concern_id     String         @db.Uuid
+  summary        String
+  factors        Json
+  actions        Json
+  caveats        Json           @default("[]")
+  disclaimer     String
+  model_name     String
+  prompt_version String
+  created_at     DateTime       @default(now()) @db.Timestamptz(6)
+  concerns       concerns       @relation(fields: [user_id, concern_id], references: [user_id, id], onDelete: Cascade, onUpdate: NoAction)
+  users          users          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  weekly_plans   weekly_plans[]
+
+  @@unique([user_id, id], map: "concern_analyses_user_id_id_key")
+  @@index([user_id, concern_id, created_at], map: "concern_analyses_user_concern_created_idx")
+}
+
+/// 第四版：一周计划，draft 可编辑，adopted 幂等保存；recent_summary 仅在主动勾选时写入。该表含 CHECK 约束与 RLS。
+model weekly_plans {
+  id                    String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id               String              @db.Uuid
+  concern_id            String              @db.Uuid
+  analysis_id           String?             @db.Uuid
+  status                String              @default("draft")
+  title                 String
+  summary               String
+  available_time        String?
+  dietary_preferences   String?
+  activity_limitations  String?
+  include_recent_summary Boolean            @default(false)
+  recent_summary        Json?
+  caveats               Json                @default("[]")
+  disclaimer            String
+  model_name            String
+  prompt_version        String
+  adopted_at            DateTime?           @db.Timestamptz(6)
+  created_at            DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime            @default(now()) @db.Timestamptz(6)
+  concern_analyses      concern_analyses?   @relation(fields: [analysis_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  concerns              concerns            @relation(fields: [user_id, concern_id], references: [user_id, id], onDelete: Cascade, onUpdate: NoAction)
+  users                 users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  weekly_plan_items     weekly_plan_items[]
+
+  @@unique([user_id, id], map: "weekly_plans_user_id_id_key")
+  @@index([user_id, concern_id, created_at], map: "weekly_plans_user_concern_created_idx")
+}
+
+/// 第四版：一周计划单项；运动项只是安排，不写入 activity_logs。该表含 CHECK 约束与 RLS。
+model weekly_plan_items {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String       @db.Uuid
+  plan_id    String       @db.Uuid
+  category   String
+  title      String
+  details    String
+  position   Int          @default(0)
+  created_at DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at DateTime     @default(now()) @db.Timestamptz(6)
+  users      users        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  weekly_plans weekly_plans @relation(fields: [user_id, plan_id], references: [user_id, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, plan_id, position], map: "weekly_plan_items_user_plan_position_idx")
 }
 
 /// 匿名会话。数据库只保存令牌摘要，明文令牌仅存在于浏览器 HttpOnly Cookie。

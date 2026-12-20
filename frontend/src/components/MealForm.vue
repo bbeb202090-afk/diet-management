@@ -234,7 +234,7 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="card form-card">
+  <section id="meal-form" class="card form-card">
     <header class="card-head">
       <div>
         <h2>记一餐</h2>

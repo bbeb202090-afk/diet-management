@@ -11,6 +11,7 @@ type ErrorBody = {
     message: string;
     requestId: string;
     fields?: Record<string, string>;
+    retryable?: boolean;
   };
 };
 
@@ -21,6 +22,7 @@ function send(
   message: string,
   requestId: string,
   fields?: Record<string, string>,
+  retryable?: boolean,
 ): void {
   const body: ErrorBody = {
     error: {
@@ -28,6 +30,7 @@ function send(
       message,
       requestId,
       ...(fields ? { fields } : {}),
+      ...(retryable !== undefined ? { retryable } : {}),
     },
   };
   response.status(status).json(body);
@@ -56,6 +59,7 @@ export const errorHandler: ErrorRequestHandler = (
       error.message,
       request.id,
       error.fields,
+      error.retryable,
     );
     return;
   }

@@ -1,13 +1,24 @@
 import express from "express";
 import cookieParser from "cookie-parser";
+import {
+  createRuntimeDependencies,
+  type AppDependencies,
+} from "./agents/index";
 import { prisma } from "./db";
 import { errorHandler, notFound } from "./http/error-handler";
 import { requestId } from "./http/request-id";
+import { activitiesRouter } from "./routes/activities";
+import { createConcernsRouter } from "./routes/concerns";
 import { foodsRouter } from "./routes/foods";
+import { createMealDraftsRouter } from "./routes/meal-drafts";
 import { mealsRouter } from "./routes/meals";
+import { createReportsRouter } from "./routes/reports";
 import { sessionRouter } from "./routes/session";
+import { createWeeklyPlansRouter } from "./routes/weekly-plans";
 
-export function createApp(): express.Express {
+export function createApp(
+  deps: AppDependencies = createRuntimeDependencies(),
+): express.Express {
   const app = express();
 
   app.disable("x-powered-by");
@@ -26,7 +37,15 @@ export function createApp(): express.Express {
   app.get("/api/health", async (_request, response) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      response.json({ status: "ok", database: "up" });
+      response.json({
+        status: "ok",
+        database: "up",
+        agents: {
+          vision: deps.visionAgent.modelName,
+          report: deps.reportAgent.modelName,
+          text: deps.textAgent.modelName,
+        },
+      });
     } catch {
       response.status(503).json({ status: "degraded", database: "down" });
     }
@@ -35,6 +54,11 @@ export function createApp(): express.Express {
   app.use("/api/session", sessionRouter);
   app.use("/api/foods", foodsRouter);
   app.use("/api/meals", mealsRouter);
+  app.use("/api/activities", activitiesRouter);
+  app.use("/api/meal-drafts", createMealDraftsRouter(deps));
+  app.use("/api/reports", createReportsRouter(deps));
+  app.use("/api/concerns", createConcernsRouter(deps));
+  app.use("/api/weekly-plans", createWeeklyPlansRouter(deps));
 
   app.use(notFound);
   app.use(errorHandler);

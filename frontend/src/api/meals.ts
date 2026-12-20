@@ -63,6 +63,7 @@ type ErrorPayload = {
     code?: string;
     message?: string;
     fields?: Record<string, string>;
+    retryable?: boolean;
   };
 };
 
@@ -70,27 +71,31 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly fields: Record<string, string>;
+  readonly retryable: boolean;
 
   constructor(
     message: string,
     status: number,
     code = "REQUEST_FAILED",
     fields: Record<string, string> = {},
+    retryable = false,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.fields = fields;
+    this.retryable = retryable;
   }
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
+  // FormData must let the browser generate the multipart boundary itself.
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -121,6 +126,7 @@ async function request<T>(
       response.status,
       error?.code ?? "REQUEST_FAILED",
       error?.fields ?? {},
+      error?.retryable ?? response.status >= 500,
     );
   }
 

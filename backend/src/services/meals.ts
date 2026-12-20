@@ -55,11 +55,12 @@ export async function createMeal(
         user_id: userId,
         meal_type: input.mealType,
         eaten_at: new Date(input.eatenAt),
+        source: "manual",
       },
     });
 
     await transaction.meal_items.createMany({
-      data: items.map((item) => ({
+      data: items.map((item, index) => ({
         meal_id: meal.id,
         food_id: item.foodId,
         food_name: item.foodName,
@@ -70,12 +71,13 @@ export async function createMeal(
         protein_g: item.proteinG,
         carbs_g: item.carbsG,
         fat_g: item.fatG,
+        position: index,
       })),
     });
 
     const saved = await transaction.meal_logs.findUniqueOrThrow({
       where: { id: meal.id },
-      include: { meal_items: true },
+      include: { meal_items: { orderBy: [{ position: "asc" }, { id: "asc" }] } },
     });
 
     return toMealDto(saved);
@@ -99,7 +101,7 @@ export async function listMeals(
     },
     orderBy: [{ eaten_at: "asc" }, { created_at: "asc" }],
     include: {
-      meal_items: true,
+      meal_items: { orderBy: [{ position: "asc" }, { id: "asc" }] },
     },
   });
 

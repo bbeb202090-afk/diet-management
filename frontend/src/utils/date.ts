@@ -84,3 +84,44 @@ export function formatNumber(value: number): string {
     ? String(value)
     : String(Math.round(value * 100) / 100);
 }
+
+export function formatDateTimeShort(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+const DATE_QUERY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** True only for a real calendar day in `YYYY-MM-DD` form. */
+export function isValidDateString(value: unknown): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const match = DATE_QUERY_PATTERN.exec(value);
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day, 12, 0, 0, 0);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+}
+
+/**
+ * Reads a date from a URL query value. Missing or malformed values fall back
+ * to today so every page always has a usable local day.
+ */
+export function normalizeDateQuery(
+  value: unknown,
+  fallback: string = todayString(),
+): string {
+  return isValidDateString(value) ? value : fallback;
+}
