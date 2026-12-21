@@ -387,7 +387,7 @@ async function submit(): Promise<void> {
             </label>
           </div>
 
-          <p class="hint">克数和份量说明至少填写一项；没有营养数据的食物会由文本 Agent 估算热量。</p>
+          <p class="hint">克数和份量说明至少填写一项；没有营养数据的食物由文本 Agent 分析每 100 克营养，再按份量换算热量。</p>
           <p v-if="itemErrors[index]" class="field-error">{{ itemErrors[index] }}</p>
         </div>
       </div>

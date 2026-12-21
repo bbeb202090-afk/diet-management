@@ -131,8 +131,8 @@ export type MealItemUpdateInput = z.infer<typeof mealItemUpdateSchema>;
 // Text Agent: nutrition estimation for items without a food-library reference
 // ---------------------------------------------------------------------------
 
-export const FOOD_NUTRITION_PROMPT_VERSION = "food-nutrition/v1";
-export const FOOD_NUTRITION_INPUT_SCHEMA_VERSION = "food-nutrition-input/v1";
+export const FOOD_NUTRITION_PROMPT_VERSION = "food-nutrition/v2";
+export const FOOD_NUTRITION_INPUT_SCHEMA_VERSION = "food-nutrition-input/v2";
 
 export type FoodNutritionAgentInput = {
   schemaVersion: typeof FOOD_NUTRITION_INPUT_SCHEMA_VERSION;
@@ -143,34 +143,46 @@ export type FoodNutritionAgentInput = {
 };
 
 /**
- * Strict model output contract. The Agent receives the portion size and
- * returns nutrition for that whole portion (not per 100g). Energy is required
- * and must be non-negative; macros may be unknown (null).
+ * Strict model output contract. The Agent only analyses the food: it returns
+ * nutrition per 100g plus (when the input has no grams) the grams it estimates
+ * for the described portion. The backend service then multiplies the per-100g
+ * values by the portion grams / 100; no nutrition scaling happens inside the
+ * Agent implementation.
  */
 export const foodNutritionAgentOutputSchema = z.strictObject({
   schemaVersion: z.literal(FOOD_NUTRITION_PROMPT_VERSION),
-  energyKcal: z
+  kcalPer100g: z
     .number()
     .finite("热量必须是有限数字")
     .min(0, "热量不能为负数")
-    .max(100000, "热量超出合理范围"),
-  proteinG: z
+    .max(1000, "每 100 克热量超出合理范围"),
+  proteinGPer100g: z
     .number()
     .finite("蛋白质必须是有限数字")
     .min(0, "蛋白质不能为负数")
-    .max(10000, "蛋白质超出合理范围")
+    .max(100, "每 100 克蛋白质超出合理范围")
     .nullable(),
-  carbsG: z
+  carbsGPer100g: z
     .number()
     .finite("碳水必须是有限数字")
     .min(0, "碳水不能为负数")
-    .max(10000, "碳水超出合理范围")
+    .max(100, "每 100 克碳水超出合理范围")
     .nullable(),
-  fatG: z
+  fatGPer100g: z
     .number()
     .finite("脂肪必须是有限数字")
     .min(0, "脂肪不能为负数")
-    .max(10000, "脂肪超出合理范围")
+    .max(100, "每 100 克脂肪超出合理范围")
+    .nullable(),
+  /**
+   * Estimated grams for a portionNote-only item. Required (non-null) when the
+   * input has no portionGrams; ignored when portionGrams is present.
+   */
+  estimatedGrams: z
+    .number()
+    .finite("估算克数必须是有限数字")
+    .gt(0, "估算克数必须大于 0")
+    .lte(10000, "估算克数不能超过 10000 克")
     .nullable(),
 });
 

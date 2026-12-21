@@ -13,6 +13,7 @@ import {
   MealItemError,
   round2,
   type FoodNutritionAgentInput,
+  type FoodNutritionAgentOutput,
   type FoodReference,
   type MealItemInput,
   type NormalizedMealItem,
@@ -58,6 +59,44 @@ function translateAgentError(error: unknown): unknown {
   return error;
 }
 
+function invalidNutritionOutput(issues: number): ApiError {
+  console.warn("[meals] nutrition agent returned invalid output", { issues });
+  return new ApiError(
+    502,
+    "AGENT_FAILED",
+    "营养估算暂时不可用，请稍后重试",
+    undefined,
+    true,
+  );
+}
+
+/**
+ * The Agent only analyses the food (nutrition per 100g, plus estimated grams
+ * for a portionNote-only item); this function is the single place that turns
+ * that analysis into a whole-portion snapshot.
+ */
+export function calculateNutritionFromAnalysis(
+  grams: number,
+  output: FoodNutritionAgentOutput,
+): Pick<NormalizedMealItem, "energyKcal" | "proteinG" | "carbsG" | "fatG"> {
+  const factor = grams / 100;
+  return {
+    energyKcal: round2(output.kcalPer100g * factor),
+    proteinG:
+      output.proteinGPer100g === null
+        ? null
+        : round2(output.proteinGPer100g * factor),
+    carbsG:
+      output.carbsGPer100g === null
+        ? null
+        : round2(output.carbsGPer100g * factor),
+    fatG:
+      output.fatGPer100g === null
+        ? null
+        : round2(output.fatGPer100g * factor),
+  };
+}
+
 async function estimateWithTextAgent(
   item: NormalizedMealItem,
   deps: MealNutritionDeps,
@@ -90,26 +129,22 @@ async function estimateWithTextAgent(
 
   const parsed = foodNutritionAgentOutputSchema.safeParse(rawOutput);
   if (!parsed.success) {
-    console.warn("[meals] nutrition agent returned invalid output", {
-      issues: parsed.error.issues.length,
-    });
-    throw new ApiError(
-      502,
-      "AGENT_FAILED",
-      "营养估算暂时不可用，请稍后重试",
-      undefined,
-      true,
-    );
+    throw invalidNutritionOutput(parsed.error.issues.length);
   }
 
   const output = parsed.data;
+  // With an explicit portionGrams the backend uses it; only portionNote-only
+  // items rely on the Agent's estimatedGrams. An Agent that omits it is
+  // treated as an invalid output (502), never silently defaulted locally.
+  const grams = item.portionGrams ?? output.estimatedGrams;
+  if (grams === null) {
+    throw invalidNutritionOutput(1);
+  }
+
   return {
     ...item,
     nutritionSource: NUTRITION_SOURCE_AGENT,
-    energyKcal: round2(output.energyKcal),
-    proteinG: output.proteinG === null ? null : round2(output.proteinG),
-    carbsG: output.carbsG === null ? null : round2(output.carbsG),
-    fatG: output.fatG === null ? null : round2(output.fatG),
+    ...calculateNutritionFromAnalysis(grams, output),
   };
 }
 
@@ -121,9 +156,12 @@ async function estimateWithTextAgent(
  *    (`nutritionSource = "food_reference"`).
  * 2. Every item without a usable reference (custom food, food whose library
  *    nutrition is NULL, or portionNote-only item) is sent to the shared text
- *    Agent (`task: "food_nutrition"`) and stored as `nutritionSource =
- *    "text_agent"`. There is no local fallback guess: if the Agent fails or
- *    times out, the whole request fails with a retryable 502/504.
+ *    Agent (`task: "food_nutrition"`), which only analyses per-100g nutrition
+ *    (and, for portionNote-only items, estimated grams). The backend then
+ *    multiplies by grams / 100 in `calculateNutritionFromAnalysis` and stores
+ *    `nutritionSource = "text_agent"`. There is no local fallback guess: if
+ *    the Agent fails or times out, the whole request fails with a retryable
+ *    502/504.
  */
 export async function resolveMealItems(
   inputs: MealItemInput[],

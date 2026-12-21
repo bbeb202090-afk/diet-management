@@ -9,7 +9,6 @@ import {
 } from "../domain/concern";
 import {
   FOOD_NUTRITION_PROMPT_VERSION,
-  round2,
   type FoodNutritionAgentInput,
   type FoodNutritionAgentOutput,
 } from "../domain/meal";
@@ -365,17 +364,16 @@ function fakeFoodNutrition(
     FAKE_FOOD_NUTRITION_PER_100G.find((entry) =>
       entry.keywords.some((keyword) => name.includes(keyword)),
     ) ?? DEFAULT_FOOD_NUTRITION;
-  // Without grams the fake estimates a standard 100g portion; tests rely on
-  // this deterministic fallback for portionNote-only items.
-  const grams = input.portionGrams ?? 100;
-  const factor = grams / 100;
 
   return {
     schemaVersion: FOOD_NUTRITION_PROMPT_VERSION,
-    energyKcal: round2(per100g.kcal * factor),
-    proteinG: round2(per100g.protein * factor),
-    carbsG: round2(per100g.carbs * factor),
-    fatG: round2(per100g.fat * factor),
+    kcalPer100g: per100g.kcal,
+    proteinGPer100g: per100g.protein,
+    carbsGPer100g: per100g.carbs,
+    fatGPer100g: per100g.fat,
+    // The fake Agent only analyses the food and estimates portion grams when
+    // the input has none; the backend service does the portion calculation.
+    estimatedGrams: input.portionGrams === null ? 100 : null,
   };
 }
 

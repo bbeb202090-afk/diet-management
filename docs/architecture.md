@@ -45,7 +45,7 @@ Vue 3 (Vite)
 2. 一次性取回本餐引用的所有食物；缺失的 `foodId` 汇总为字段错误（422）。
 3. 在**写事务之外**调用 `resolveMealItems`（`backend/src/services/meal-nutrition.ts`）生成全部明细的营养快照：
    - 先用 `buildMealItems` 计算食物库引用可得的 `food_reference` 值；
-   - 对仍为 `nutritionSource === null` 的明细并行调用共享 `TextAgent`（`task: "food_nutrition"`，提示词版本 `food-nutrition/v1`，每条 8 秒超时），校验严格输出 schema 后写入 `nutritionSource: "text_agent"` 与整份估值；
+   - 对仍为 `nutritionSource === null` 的明细并行调用共享 `TextAgent`（`task: "food_nutrition"`，提示词版本 `food-nutrition/v2`，每条 8 秒超时）；Agent 只分析食物，返回每 100g 营养和（无克数时）`estimatedGrams`，校验严格输出 schema 后由后端 `calculateNutritionFromAnalysis` 按 `克数 / 100` 换算整份营养，写入 `nutritionSource: "text_agent"`；
    - 任一 Agent 调用失败、超时或输出非法时整次请求失败（502/504，可重试），不写任何数据，也不存在本地兜底猜测。
 4. 开启 Prisma 事务，插入 `meal_logs`（`source: "manual"`）与全部 `meal_items`。
 5. 读回完整餐食并映射为 camelCase DTO。
@@ -73,15 +73,15 @@ Vue 3 (Vite)
 ### 营养规则
 
 - 食物库引用（`foodId` + `portionGrams`，且食物至少一项营养非 `null`）：`nutritionSource = "food_reference"`，按 `每 100g 值 × 克数 / 100` 计算并四舍五入到两位小数；食物库缺少的某一项营养保持 `NULL`。
-- 自定义食物（`name`）、只有 `portionNote` 没有克数的食物库明细、或食物库营养四项全为 `null` 的明细：`nutritionSource = "text_agent"`，由文本 Agent 估算**整份**营养；`energyKcal` 必填且非负，`proteinG/carbsG/fatG` 可空且非负，输出严格校验后四舍五入到两位小数。
-- 后端不在本地猜测未知食物营养。Agent 失败（`AgentFailureError` 或输出非法）映射为 502 `AGENT_FAILED`，超时（`AgentTimeoutError`，8 秒）映射为 504 `AGENT_TIMEOUT`，均 `retryable: true`。
+- 自定义食物（`name`）、只有 `portionNote` 没有克数的食物库明细、或食物库营养四项全为 `null` 的明细：`nutritionSource = "text_agent"`。文本 Agent 只负责分析：输出每 100 克的 `kcalPer100g`（必填 0–1000）、`proteinGPer100g/carbsGPer100g/fatGPer100g`（可空 0–100）与 `estimatedGrams`（无克数时必填 0–10000）。后端 `calculateNutritionFromAnalysis` 负责计算：有 `portionGrams` 时用输入克数，否则用 `estimatedGrams`，按 `每 100 克值 × 克数 / 100` 换算并四舍五入到两位小数；Agent 实现内不做份量缩放。
+- 后端不在本地猜测未知食物营养。Agent 失败（`AgentFailureError` 或输出非法，含无克数但 `estimatedGrams` 为 `null`）映射为 502 `AGENT_FAILED`，超时（`AgentTimeoutError`，8 秒）映射为 504 `AGENT_TIMEOUT`，均 `retryable: true`。
 - 历史遗留的明细（旧版写入）可能仍是 `nutrition_source = NULL` 且四项营养全 `NULL`；读取与报告聚合保持 `NULL`，不按 0 计。数据库 CHECK 约束保证 `portion_grams > 0`、非 NaN、以及“营养来源为空时营养值必须全空”。
 
 ### 文本 Agent 与模型接入边界
 
-- `TextAgentRequest` 是共享 `TextAgent` 的任务联合：`concern_analysis`（`concern-analysis/v1`）、`weekly_plan`（`weekly-plan/v1`）与 `food_nutrition`（`food-nutrition/v1`），各自有独立系统提示词、结构化输入和 strict zod 输出 schema。
+- `TextAgentRequest` 是共享 `TextAgent` 的任务联合：`concern_analysis`（`concern-analysis/v1`）、`weekly_plan`（`weekly-plan/v1`）与 `food_nutrition`（`food-nutrition/v2`），各自有独立系统提示词、结构化输入和 strict zod 输出 schema。
 - 当前 `createRuntimeDependencies()` 只接受并接入 `fake` provider（`VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake`）；`NODE_ENV=production` 下使用 fake 默认直接报错，仅在显式设置 `ALLOW_FAKE_AGENTS_IN_PRODUCTION=true` 的知情演示部署中允许并打印警告。真实视觉/报告/文字模型适配器尚未实现。
-- `FakeTextAgent`（模型名 `fake-text-v1`）对营养任务使用确定性每 100g 表（按关键字匹配，未命中用默认 150 kcal/8g 蛋白/15g 碳水/6g 脂肪；没有克数按 100g 估算），并通过仅 Fake 读取的 `x-test-text: fail | timeout` 请求头模拟失败/超时。
+- `FakeTextAgent`（模型名 `fake-text-v1`）对营养任务只返回确定性每 100g 表和估算克数（按关键字匹配，未命中用默认 150 kcal/8g 蛋白/15g 碳水/6g 脂肪；输入没有克数时 `estimatedGrams` 返回 100，有克数时返回 `null`），不做份量缩放；并通过仅 Fake 读取的 `x-test-text: fail | timeout` 请求头模拟失败/超时。
 - 日志只记录任务名与通用错误，不记录用户输入或食物名称。
 
 ## 按日查询
@@ -121,8 +121,8 @@ Vue 3 (Vite)
 
 - 真实链路 + 固定 Agent 替身：浏览器/Vite/独立 Express 进程/真实 PostgreSQL 全部走真实实现，只在启动测试后端时通过 `VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake` 注入 `FakeVisionAgent` / `FakeReportAgent` / `FakeTextAgent`，不调用外部模型、不写真实 API Key。
 - API 测试（`npm run test:api`，`backend/tests/*.api.test.ts`）：真实 HTTP 与 `diet_test`，覆盖会话、手动记餐、食物库引用与文本 Agent 估值、Agent 失败/超时不写库且可重试、餐食读取与整餐替换修改（原位保留行 id 与拍照元数据）、草稿确认/幂等、运动记录、联合报告（含手动构造历史 NULL 明细验证未知缺口）、困扰与一周计划。
-- 浏览器 E2E（`npm run test:e2e`，`frontend/e2e/`）：手动记餐回归、首页 → 记一餐 → 保存 → 返回列表 → 刷新持久化与首页统计、拍照记餐、修改餐食与修改不存在餐食、记运动抽屉与联合报告、困扰 → 详情 → 计划全流程、日期与报告周期 URL 上下文、手机底部五项导航。
-- 最近一次实测（测试库 `diet_test` + Fake Agents）：后端 `npm run typecheck` 通过；`npm run test:api` 5 个文件 52 条全部通过（7.53s）；前端 `npm run build` 通过；`npx playwright test e2e` 7 个文件 10 条全部通过（5.0s）。
+- 浏览器 E2E（`npm run test:e2e`，`frontend/e2e/`）：手动记餐回归、首页 → 记一餐 → 保存 → 返回列表 → 刷新持久化与首页统计、拍照记餐、修改餐食、修改不存在餐食、旧版后端 404 误报防护（mock `404 NOT_FOUND` 显示“餐食加载失败”并可重试）、记运动抽屉与联合报告、困扰 → 详情 → 计划全流程、日期与报告周期 URL 上下文、手机底部五项导航。
+- 最近一次实测（测试库 `diet_test` + Fake Agents）：后端 `npm run typecheck` 通过；`npm run test:api` 5 个文件 52 条全部通过（8.09s）；前端 `npm run build` 通过；`npx playwright test e2e` 7 个文件 11 条全部通过（8.7s）。
 - 不使用 SQLite 或 mock 数据库，因为目标行为依赖 PostgreSQL 的 `timestamptz`、numeric、CHECK 约束和事务语义。
 
 ## 部署注意
@@ -138,4 +138,4 @@ Vue 3 (Vite)
 
 - 真实模型适配器：在 `backend/src/agents/` 的 `VisionAgent` / `ReportAgent` / `TextAgent` 接口下接入真实提供方，继续复用各任务独立的提示词版本、strict zod 输出校验与 502/504 错误映射。
 - 账号体系：可在匿名用户上增加登录绑定，并把 `sessions.user_id` 迁移到正式账号。
-- 营养估算目前按整份返回估值并作为快照保存；修改份量或食物时会重新估算，不保留历史版本的估值来源细节（仅保存 `nutrition_source`）。
+- 文本 Agent 目前只分析每 100g 营养（及无克数时的估算克数），整份换算统一在后端 `calculateNutritionFromAnalysis` 完成；估值作为快照保存，修改份量或食物时会重新调用 Agent，不保留历史估值版本（仅保存 `nutrition_source`）。

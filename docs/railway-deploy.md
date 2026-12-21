@@ -279,6 +279,7 @@ http://backend.railway.internal:3000
 | backend 启动日志 `生产环境不允许使用 fake Agent...` 并退出 | 未设置 `ALLOW_FAKE_AGENTS_IN_PRODUCTION=true`；演示部署需显式开启，或接入真实适配器。 |
 | 刷新后变成新匿名用户 | 站点不是 HTTPS，浏览器未回传 `Secure` Cookie；请使用 Railway 提供的 HTTPS 域名。 |
 | 刷新 `/meals/new` 等子路径 404 | 确认使用的是本仓库的 Nginx 模板且未覆盖 `/` 的 `try_files ... /index.html`。 |
+| 点击“修改”后提示“餐食不存在”，或带会话请求 `GET /api/meals/:id` 返回 `404 NOT_FOUND`（“接口不存在”） | 线上 backend 尚未部署最新代码（旧后端没有 `GET/PATCH /api/meals/:id` 路由），而前端已是带编辑页的新版。查看 backend 最新部署日志并重新部署到最新提交，确认 `/api/health` 正常后再重启/重新部署 frontend 刷新 `BACKEND_UPSTREAM` IP；新版前端已区分 `404 MEAL_NOT_FOUND` 与通用 `404 NOT_FOUND`，不会再误报“餐食不存在”。 |
 
 ## 8. 实际构建与验证结果（2026-12-20）
 

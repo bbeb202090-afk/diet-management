@@ -62,13 +62,20 @@ async function loadMeal(): Promise<void> {
     if (token !== loadToken) {
       return;
     }
-    if (
-      error instanceof ApiError &&
-      (error.status === 404 || error.status === 422)
-    ) {
-      notFound.value = true;
-      loadError.value = "餐食不存在";
-      return;
+    if (error instanceof ApiError) {
+      if (error.code === "MEAL_NOT_FOUND" || error.status === 422) {
+        notFound.value = true;
+        loadError.value = "餐食不存在";
+        return;
+      }
+      // An older backend deployment answers GET /api/meals/:id with the
+      // generic NOT_FOUND "接口不存在" instead of MEAL_NOT_FOUND. Do not
+      // misreport that as a deleted meal.
+      if (error.status === 404 && error.code === "NOT_FOUND") {
+        loadError.value =
+          "当前后端服务尚未更新，暂时无法加载餐食。请确认 Railway 已部署最新后端后重试。";
+        return;
+      }
     }
     loadError.value = describeError(error, "餐食加载失败，请重试");
   } finally {
@@ -108,7 +115,7 @@ watch(
           {{ mealDate ? `${dayLabel} 的这一餐` : "修改餐食" }}
         </h2>
         <p class="muted">
-          修改餐次、时间、食物或份量后，会按最新内容重新保存营养快照；没有营养数据的食物由文本 Agent 估算。保存后返回当天的饮食记录。
+          修改餐次、时间、食物或份量后，会按最新内容重新保存营养快照；没有营养数据的食物由文本 Agent 分析每 100 克营养，再由后端按份量换算。保存后返回当天的饮食记录。
         </p>
       </div>
     </header>
@@ -127,6 +134,9 @@ watch(
             : loadError
         }}
       </p>
+      <button v-if="!notFound" type="button" class="ghost" @click="loadMeal">
+        重试
+      </button>
       <RouterLink class="ghost" :to="backLink">返回饮食记录</RouterLink>
     </div>
 

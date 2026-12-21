@@ -79,7 +79,7 @@
 `POST /api/meals`、`PATCH /api/meals/:id` 与草稿确认都使用同一套营养解析（`backend/src/services/meal-nutrition.ts`）：
 
 - **食物库引用**（`nutritionSource = "food_reference"`）：明细带 `foodId`、食物存在、带 `portionGrams`，且该食物至少有一项营养非 `null` 时，本地按 `每 100g 值 × 克数 / 100` 计算并四舍五入到两位小数。食物库缺少的某一项营养保持 `null`。
-- **文本 Agent 估算**（`nutritionSource = "text_agent"`）：其余明细——自定义食物（只有 `name`）、食物库引用但只有 `portionNote` 没有克数、或食物库营养四项全为 `null`——逐条调用共享 `TextAgent`（`task: "food_nutrition"`，提示词版本 `food-nutrition/v1`，输入 `schemaVersion/locale/foodName/portionGrams/portionNote`），由 Agent 估算**整份**食物的热量与三大营养素。输出必须通过 strict zod 校验（`energyKcal` 必填非负，`proteinG/carbsG/fatG` 可空非负），成功后写入四舍五入到两位小数的估值。
+- **文本 Agent 分析 + 后端按份量计算**（`nutritionSource = "text_agent"`）：其余明细——自定义食物（只有 `name`）、食物库引用但只有 `portionNote` 没有克数、或食物库营养四项全为 `null`——逐条调用共享 `TextAgent`（`task: "food_nutrition"`，提示词版本 `food-nutrition/v2`，输入 `schemaVersion/locale/foodName/portionGrams/portionNote`）。Agent 只负责分析食物：返回**每 100 克**的 `kcalPer100g`（必填 0–1000）、`proteinGPer100g/carbsGPer100g/fatGPer100g`（可空 0–100），以及没有克数时按份量说明估算的 `estimatedGrams`（0–10000）；有 `portionGrams` 时后端只使用输入克数。输出必须通过 strict zod 校验；没有克数且 `estimatedGrams` 为 `null` 视为非法输出。后端函数 `calculateNutritionFromAnalysis` 只做份量换算：`每 100 克值 × 克数 / 100`（无克数时用 `estimatedGrams`），并四舍五入到两位小数；`portionGrams` 仍按输入原样保存为 `null`。
 - 后端**不在本地猜测营养**：所有明细的营养先在写事务之外解析完成；任意一条需要 Agent 的明细失败（8 秒超时或返回非法输出）时整次请求失败，返回可重试的 `502 AGENT_FAILED`（“营养估算暂时不可用，请稍后重试”）或 `504 AGENT_TIMEOUT`（“营养估算暂时超时，请稍后重试”），数据库不写入任何半成品。
 - 历史记录中可能仍有 `nutritionSource = null` 且四项营养全为 `null` 的明细（旧版写入）；读取与报告聚合时保持 `null`，不按 0 计。新写入的 API 餐食不再产生这种“未知”明细。
 
@@ -106,7 +106,7 @@
 - 每条明细必须有 `foodId` 或 `name` 之一。
 - 每条明细必须有 `portionGrams` 或 `portionNote` 之一；克数需大于 0 且不超过 10000。
 - 禁止客户端字段（如 `userId`、`energyKcal`、`nutritionSource`）会被 422 拒绝。
-- 营养按上文“营养快照规则”生成；第二条自定义明细会由文本 Agent 估算整份营养。
+- 营养按上文“营养快照规则”生成；第二条自定义明细由文本 Agent 分析每 100 克营养并由后端按份量换算。
 - 服务端先校验并取回食物库引用，再解析营养（可能调用文本 Agent），最后才开启写事务插入 `meal_logs` 与 `meal_items`。
 
 成功返回 `201`，结构为 camelCase：
@@ -146,7 +146,7 @@
 }
 ```
 
-> 上例中自定义明细的数值来自测试用 `FakeTextAgent`（命中“番茄炒蛋”关键字，无克数时按 100g 估算）；真实模型适配器尚未接入。
+> 上例中自定义明细的数值来自测试用 `FakeTextAgent`：命中“番茄炒蛋”关键字返回每 100g 85 kcal/4.8g 蛋白/3.9g 碳水/5.6g 脂肪，无克数时估算 100g，再由后端按 `100 / 100` 换算；真实模型适配器尚未接入。
 
 ### `GET /api/meals?date=YYYY-MM-DD`
 

@@ -30,12 +30,12 @@ export const WEEKLY_PLAN_SYSTEM_PROMPT = `你是饮食与运动行动计划助�
 6. 计划中的运动只是安排，不代表已经完成，也不会计入实际运动记录；不要把它写成已完成的数据。
 7. 不做疾病诊断，不给出药物或极端节食建议；disclaimer 固定说明仅用于自我梳理与行动参考，计划中的运动只是安排。`;
 
-export const FOOD_NUTRITION_SYSTEM_PROMPT = `你是食物营养估算助手，任务版本 ${FOOD_NUTRITION_PROMPT_VERSION}。
-根据用户填写的食物名称、克数或份量说明，估算这一份食物的热量与三大营养素。
+export const FOOD_NUTRITION_SYSTEM_PROMPT = `你是食物营养分析助手，任务版本 ${FOOD_NUTRITION_PROMPT_VERSION}。
+根据用户填写的食物名称、克数或份量说明，分析该食物每 100 克的热量与三大营养素；份量换算由后端完成，你不要直接输出整份合计。
 要求：
-1. 只输出一个 JSON 对象，字段严格为 schemaVersion、energyKcal、proteinG、carbsG、fatG，不要输出 Markdown 或额外字段。
-2. schemaVersion 必须是 "food-nutrition/v1"。
-3. energyKcal 是这一整份食物的热量（千卡），必须是大于等于 0 的数字，不能为 null。
-4. proteinG、carbsG、fatG 是这一整份食物的蛋白质、碳水、脂肪克数，必须是大于等于 0 的数字；确实无法判断时才可以为 null。
-5. 输入中的 portionGrams 是克数，portionNote 是份量说明（例如“一小碗”“半份”）；要按整份估算，而不是每 100 克。若两者同时存在，按克数并结合份量说明估算。
-6. 只依据常见食物的一般营养常识给出合理近似值，不要夸大，不要输出解释文字。`;
+1. 只输出一个 JSON 对象，字段严格为 schemaVersion、kcalPer100g、proteinGPer100g、carbsGPer100g、fatGPer100g、estimatedGrams，不要输出 Markdown 或额外字段。
+2. schemaVersion 必须是 "food-nutrition/v2"。
+3. kcalPer100g 是该食物每 100 克的热量（千卡），必须是 0 到 1000 之间的数字，不能为 null。
+4. proteinGPer100g、carbsGPer100g、fatGPer100g 是该食物每 100 克的蛋白质、碳水、脂肪克数，必须是 0 到 100 之间的数字；确实无法判断时才可以为 null。
+5. estimatedGrams 仅在输入没有 portionGrams 时必填：根据 portionNote（例如“一小碗”“半份”）估算这一份大约多少克，必须是大于 0 且不超过 10000 的数字。输入已有 portionGrams 时可以输出 null。
+6. 只依据常见食物的一般营养常识给出每 100 克的合理近似值，不要夸大，不要输出解释文字。`;

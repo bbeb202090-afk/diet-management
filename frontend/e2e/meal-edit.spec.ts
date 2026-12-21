@@ -123,3 +123,42 @@ test('修改不存在的餐食：显示餐食不存在并可返回饮食记录',
   await expect(page).toHaveURL(/\/meals$/);
   await expect(page.locator('.meals-page')).toBeVisible();
 });
+
+test('后端仍是旧版接口时：不误报餐食不存在，提示后端尚未更新并可重试', async ({
+  page,
+}) => {
+  // Simulate an older backend deployment that lacks GET /api/meals/:id and
+  // answers with the generic 404 NOT_FOUND "接口不存在".
+  let calls = 0;
+  await page.route('**/api/meals/*', async (route) => {
+    if (route.request().method() === 'GET') {
+      calls += 1;
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'NOT_FOUND',
+            message: '接口不存在',
+            requestId: '00000000-0000-4000-8000-000000000001',
+          },
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(
+    new URL('meals/11111111-1111-4111-8111-111111111111/edit', baseUrl).href,
+  );
+  const card = page.locator('.meal-edit-page .center-card');
+  await expect(card.locator('.empty-title')).toHaveText('餐食加载失败');
+  await expect(card).toContainText('当前后端服务尚未更新');
+  await expect(card).not.toContainText('餐食不存在');
+  await expect(page.locator('#meal-form')).toHaveCount(0);
+
+  await card.getByRole('button', { name: '重试' }).click();
+  await expect.poll(() => calls).toBe(2);
+  await expect(card.locator('.empty-title')).toHaveText('餐食加载失败');
+});
