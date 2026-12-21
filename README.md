@@ -1,8 +1,8 @@
 # 饮食记录
 
-在手机上按日记录每一餐和运动的基础系统，已接入第二版的拍照记餐草稿与营养报告能力，在第三版完成运动记录与饮食运动联合报告，在第四版完成“我的困扰与行动计划”，在第五版把前端从单页仪表盘（含极简 hash 路由）重构为 Vue Router 多页面导航，并统一打磨了日期导航栏、首页底部两列、困扰页双栏与运动记录页看板布局。
+在手机上按日记录每一餐和运动的基础系统，已接入第二版的拍照记餐草稿与营养报告能力，在第三版完成运动记录与饮食运动联合报告，在第四版完成“我的困扰与行动计划”，在第五版把前端从单页仪表盘（含极简 hash 路由）重构为 Vue Router 多页面导航，并统一打磨了日期导航栏、首页底部两列、困扰页双栏与运动记录页看板布局；第六版让没有营养数据的食物通过现有共享文本 Agent 估算营养（不再显示“热量未知”），并支持修改已添加的餐食。
 
-第一版打牢“匿名会话 → 手动记餐 → 营养快照 → 刷新后仍能看到”的链路；第二版加入“照片 → Agent 提议候选 → 用户修改份量 → 后端确认入库”的拍照记餐流程，以及周/月/年报告聚合与文字解读；第三版加入运动记录与饮食运动分开聚合的联合报告，并在页面上增加“记运动”入口、运动总分钟数概览和联合报告卡片；第四版加入困扰增删改查、文字 Agent 困扰分析（可能的影响因素与可尝试行动）、按用户主动勾选纳入本人近 7 天饮食/运动摘要的一周计划草稿，以及可修改/删除单项且幂等保存的“采用计划”；第五版在不改后端接口、匿名会话与第一至四版业务边界的前提下，按页面拆分 views 与公共组件，桌面使用左侧导航、手机使用底部五项导航，首页只保留今日摘要、最近一餐和快捷入口，日期与报告周期保存在 URL 查询参数中，第四版的困扰、分析、计划分别接入 `/concerns`、`/concerns/:id` 与 `/concerns/:id/plan`。第五版同时对界面做了统一打磨：共享日期导航重做为单行工具栏（日历徽标 + 相对日期胶囊 + 分段步进 / 原生日期选择 / 回到今天，窄屏自动两行），首页“最近一餐”与“快捷入口”两列等高对齐并美化空态与快捷卡片，`/concerns` 左右卡片等高对齐、空态改为居中虚线徽章，`/activities` 重做为“当天概览 + 运动记录”双栏看板（项目时长占比、带图标徽章与时长胶囊的记录卡、虚线空态与「记下第一次运动」入口）。所有改动保持未提交，真实模型联调尚未执行。
+第一版打牢“匿名会话 → 手动记餐 → 营养快照 → 刷新后仍能看到”的链路；第二版加入“照片 → Agent 提议候选 → 用户修改份量 → 后端确认入库”的拍照记餐流程，以及周/月/年报告聚合与文字解读；第三版加入运动记录与饮食运动分开聚合的联合报告，并在页面上增加“记运动”入口、运动总分钟数概览和联合报告卡片；第四版加入困扰增删改查、文字 Agent 困扰分析（可能的影响因素与可尝试行动）、按用户主动勾选纳入本人近 7 天饮食/运动摘要的一周计划草稿，以及可修改/删除单项且幂等保存的“采用计划”；第五版在不改后端接口、匿名会话与第一至四版业务边界的前提下，按页面拆分 views 与公共组件，桌面使用左侧导航、手机使用底部五项导航，首页只保留今日摘要、最近一餐和快捷入口，日期与报告周期保存在 URL 查询参数中，第四版的困扰、分析、计划分别接入 `/concerns`、`/concerns/:id` 与 `/concerns/:id/plan`。第五版同时对界面做了统一打磨：共享日期导航重做为单行工具栏（日历徽标 + 相对日期胶囊 + 分段步进 / 原生日期选择 / 回到今天，窄屏自动两行），首页“最近一餐”与“快捷入口”两列等高对齐并美化空态与快捷卡片，`/concerns` 左右卡片等高对齐、空态改为居中虚线徽章，`/activities` 重做为“当天概览 + 运动记录”双栏看板（项目时长占比、带图标徽章与时长胶囊的记录卡、虚线空态与「记下第一次运动」入口）。第六版新增共享文本 Agent 的 `food_nutrition` 任务：手动记餐、草稿确认与修改餐食时，自定义食物、只有份量说明没有克数的食物、以及食物库中营养为空的食物都由现有 `TextAgent` 估算整份营养（当前只接入 `FakeTextAgent`，后端不在本地猜测）；同时新增 `GET/PATCH /api/meals/:id` 整餐替换修改与前端 `/meals/:id/edit` 编辑页。历史遗留的无营养明细仍保持未知、不按 0 计。真实模型适配器仍未实现，真实模型联调尚未执行。
 
 ## 已实现
 
@@ -10,7 +10,7 @@
 
 - 匿名会话：HttpOnly Cookie 携带随机令牌，数据库只保存 SHA-256 摘要和过期时间。
 - 手动记餐接口：一餐多条明细，支持食物库引用或自定义名称；克数与份量说明至少填一项。
-- 营养快照：有食物引用且有克数时按每 100g 数据计算；拿不到数据时保持 `NULL`，不猜。
+- 营养快照：有食物引用且有克数时按每 100g 数据计算；拿不到数据时第一版当时保持 `NULL`，不猜。第六版起，新写入的未知营养明细改由共享文本 Agent 估算（见下文“第六版”）；历史遗留的 `NULL` 明细读取时仍保持未知。
 - 按日查询：以用户时区的本地日计算半开区间 `[当天 00:00, 次日 00:00)`。
 - 写入事务：一餐和全部明细在同一事务内提交，任一条失败整体回滚。
 - 前端：响应式 Sakai 风格仪表盘、日期切换、当天汇总、餐次列表、可增删明细的记餐表单、失败保留输入。
@@ -21,7 +21,7 @@
 - 拍照记餐（`POST /api/meal-drafts`、`GET /api/meal-drafts/:id`、`POST /api/meal-drafts/:id/confirm`、`DELETE /api/meal-drafts/:id`）：
   - 上传图片后由视觉 Agent 只提议候选（名称、估算克数、置信度、份量描述），后端把候选匹配到食物库并生成**草稿**；草稿不计入当天记录和报告。
   - 草稿状态机 `processing → ready → confirmed`，失败/丢弃为 `failed/discarded`；确认事务用 `SELECT ... FOR UPDATE` 和数据库唯一约束，保证一个草稿最多生成一餐，并发重复确认返回同一餐食。
-  - 确认请求只接受 `candidateId/foodId/name/portionGrams/portionNote` 等字段；夹带营养字段会被 strict zod 以 422 拒绝。营养只由后端按食物库重算，未知保持 `NULL`。
+  - 确认请求只接受 `candidateId/foodId/name/portionGrams/portionNote` 等字段；夹带营养字段会被 strict zod 以 422 拒绝。营养只由后端解析：第二版当时只按食物库重算、未知保持 `NULL`；第六版起未匹配食物库或食物库营养为空的明细改由共享文本 Agent 估算（见下文“第六版”）。
   - 草稿按用户隔离：他人的草稿读/确认返回 404；过期返回 410；未就绪/不可用返回 409。
   - 图片先存入本地 `LocalImageStore`（`backend/.local-storage/meal-images`，已被 gitignore），每次上传限制 10MB。
 - 营养报告（`GET /api/reports?period=week|month|year&anchor=YYYY-MM-DD`）：
@@ -29,7 +29,7 @@
   - 指标包含餐次（含分餐次）、记录天数、完整天数、部分天数、明细数、已知/未知营养条数、营养覆盖率、已知热量/蛋白质/碳水/脂肪合计、蔬菜天数、拍照/手动餐次数等。
   - 未知营养保留 `NULL`，不当 0；全部未知时合计为 `null`；无明细时覆盖率为 `null`。
   - 报告文字 Agent 只生成自然语言解读并引用后端算好的 `metricKeys`；Agent 失败仍返回 HTTP 200 和统计，只把 `narrative.status` 置为 `unavailable`；空时段返回 `empty=true` / `narrative.status="empty"` 且不调用 Agent。
-- 模型接入边界：`backend/src/agents/` 定义 `VisionAgent` / `ReportAgent` 接口、strict zod 输出校验与 Fake 实现；运行时只允许显式配置的 provider，生产环境使用 `fake` 会直接报错。
+- 模型接入边界：`backend/src/agents/` 定义 `VisionAgent` / `ReportAgent` / 共享 `TextAgent` 接口、strict zod 输出校验与 Fake 实现；运行时只允许显式配置的 provider，生产环境使用 `fake` 默认直接报错，仅在显式设置 `ALLOW_FAKE_AGENTS_IN_PRODUCTION=true` 的知情演示部署中允许并打印警告（见下文“Railway 部署”）。第六版文本 Agent 新增 `food_nutrition` 任务用于未知食物营养估算。
 
 ### 第三版
 
@@ -88,6 +88,21 @@
 - 部署提示：history 模式在 Vite 开发服务器下已自动回退到 `index.html`（直访 `/meals?date=...`、`/concerns/:id/plan` 等返回 200）；生产环境静态托管需把非静态资源请求回退到 `index.html` 并转发 `/api` 到后端。
 - 测试：更新并扩展 `frontend/e2e/` 为 6 个文件 8 条用例（新增 `navigation.spec.ts` 覆盖指定日期上下文保存、报告周期 URL 刷新/后退、手机 390px 底部五项导航切换）；后端接口未改，API 5 个文件 40 条继续全部通过。
 
+### 第六版（未知食物营养估算与修改餐食）
+
+- 未知食物营养由现有共享文本 Agent 估算，不在后端本地估算：
+  - `TextAgentRequest` 新增 `task: "food_nutrition"`（`AgentName` 新增 `"nutrition"`）；`backend/src/domain/meal.ts` 定义 `FOOD_NUTRITION_PROMPT_VERSION = "food-nutrition/v1"`、`FOOD_NUTRITION_INPUT_SCHEMA_VERSION = "food-nutrition-input/v1"`、`FoodNutritionAgentInput` 与 strict 输出 schema `foodNutritionAgentOutputSchema`（`energyKcal` 必填非负且 ≤ 100000，`proteinG/carbsG/fatG` 可空非负且 ≤ 10000）；`prompts.ts` 新增 `FOOD_NUTRITION_SYSTEM_PROMPT`。
+  - `backend/src/services/meal-nutrition.ts` 的 `resolveMealItems` 先用 `buildMealItems` 算食物库引用（`nutritionSource = "food_reference"`，每 100g × 克数 / 100，四舍五入两位）；对 `nutritionSource === null` 的明细（自定义食物、只有 `portionNote` 没有克数的食物库引用、或食物库四项营养全为 `null`）并行调用 `deps.textAgent.generate`，每条 8 秒超时，成功后写入 `nutritionSource = "text_agent"` 与整份估值（四舍五入两位）。任一调用失败或输出非法映射为可重试的 `502 AGENT_FAILED`（“营养估算暂时不可用，请稍后重试”），超时映射为 `504 AGENT_TIMEOUT`（“营养估算暂时超时，请稍后重试”），整次请求不写库、不存在本地兜底。
+  - `POST /api/meals`、`PATCH /api/meals/:id` 与草稿确认共用同一解析逻辑；营养调用发生在写事务之外，事务内不持有数据库锁等待模型。草稿确认先在事务外预检预解析，再在行锁内复核；失败不改变草稿状态，可重试确认。`x-test-text: fail | timeout` 仍只被 `FakeTextAgent` 读取，用于模拟营养估算失败/超时。
+  - `FakeTextAgent`（模型名 `fake-text-v1`）对营养任务使用确定性每 100g 表：米饭 116 kcal/2.6g 蛋白/25.9g 碳水/0.3g 脂肪；米线、米粉、过桥米线 110/2.2/24.5/0.4；番茄炒蛋 85/4.8/3.9/5.6；苹果 52/0.3/13.8/0.2；鸡胸肉 133/24.6/0/2.5；鸡蛋 144/13.3/2.8/8.8；牛奶 54/3/3.4/3.2；面条 110/3.5/22.5/0.8；香蕉 93/1.4/22/0.2；按关键字首匹配，未命中用默认 150/8/15/6；有克数按 `克数 / 100` 缩放，无克数按 100g。真实模型适配器仍未实现。
+- 读取与修改餐食：
+  - 新增 `GET /api/meals/:id`（`getMeal`）与 `PATCH /api/meals/:id`（`updateMeal`）：`PATCH` 为**整餐替换**，请求体结构同 `POST`，`items` 是修改后的完整明细（1–50 条），每条可带该餐已有明细的可选 `id`。显式 `id` 优先并校验归属与去重（422 字段 `items.N.id`）；未带 `id` 时按相同 `foodId` 匹配第一条尚未占用的旧明细，匹配不到则新增；未出现的旧明细删除。未匹配到食物库的明细重新走文本 Agent；不存在的餐食或跨会话返回 `404 MEAL_NOT_FOUND`（“餐食不存在”），成功返回 `200` 与完整餐食 DTO。
+  - 原地更新保留明细行 `id` 及拍照确认写入的 `food_group`、`cooking_style`、`source_candidate_id`；`meal_logs.source` 与 `recognition_draft_id` 不变，拍照确认的餐食修改后仍是 `source='photo'` 并关联原草稿。校验失败或 Agent 失败/超时（502/504）不修改原餐食。
+  - 前端：`api/meals.ts` 新增 `getMeal`、`updateMeal` 与明细可选 `id`；`MealForm.vue` 接受可选 `meal` prop 进入编辑模式（带出餐次、时间、明细，提交 `PATCH`，标题“修改餐食”、按钮“保存修改”，创建模式保持“记一餐”/“保存这一餐”与既有 `#meal-form` 不变）；新增 `views/MealEditView.vue` 与路由 `/meals/:id/edit`（名称 `meal-edit`），不存在或非法 id 显示“餐食不存在”并可返回饮食记录；`MealCard.vue` 新增“修改”链接，保存成功后提示“这一餐已更新”并返回 `/meals?date=<该餐日期>`。
+  - 文案调整：`App.vue` 侧栏/页脚、`HomeView.vue` 头部说明改为“没有营养数据的食物由文本 Agent 估算；历史遗留未知保持未知、不按 0 计”；`MealForm.vue` 对营养为空的库食物显示“（营养待估算）”，提示“没有营养数据的食物会由文本 Agent 估算热量”；`PhotoMeal.vue` 的未匹配/多匹配/匹配但营养为空提示改为“营养待估算/营养由文本 Agent 估算”，保留“已匹配食物库：/未匹配到食物库”。历史遗留明细的“热量未知”与首页“未知条数未计入热量汇总”仍保留，仅用于旧数据或非 API 写入。
+- 数据库迁移：新增幂等 `db/migrations/004_demo_foods.sql`，按固定 UUID（与 `backend/scripts/prepare-test-db.ts` 一致）插入 4 条演示食物（米饭、番茄炒蛋、苹果、鸡胸肉，`source_name = '演示食物库'`），按 `id` 或 `name` 去重，不覆盖已有食物。线上库需在本地执行一次 `npm run db:migrate`；本仓库未修改已上线 `DATABASE_URL` 或 Supabase 现有数据。
+- 测试：`backend/tests/meals.api.test.ts`（15 条，新增文本 Agent 估算/失败超时/GET/PATCH 修改与原位匹配等）、`recognition-drafts.api.test.ts`（8 条，新增未匹配草稿营养估算、失败超时重试、修改拍照确认餐食保留元数据）、`nutrition-reports.api.test.ts`（11 条，新增历史 NULL 明细读取保持未知且报告不当 0）同步更新；`frontend/e2e/meal-persistence.spec.ts`、`photo-meal.spec.ts` 按 Fake 文本 Agent 估值更新断言，新增 `frontend/e2e/meal-edit.spec.ts`（修改餐食与不存在餐食 2 条）。第六版实测 API 5 个文件 **52/52** 通过（7.53s），E2E 7 个文件 **10/10** 通过（5.0s）。
+
 ## 运行结构
 
 ```text
@@ -115,6 +130,7 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | `/` | `home` | 今日概览：今日摘要、最近一餐、快捷入口 |
 | `/meals` | `meals` | 饮食记录列表；`?date=YYYY-MM-DD` 指定查看日期（缺省为今天） |
 | `/meals/new` | `meal-new` | 记一餐；`?date=YYYY-MM-DD` 为录入日期，`&mode=photo` 切到拍照识别标签 |
+| `/meals/:id/edit` | `meal-edit` | 修改已添加的餐食；不存在或非法 id 显示“餐食不存在” |
 | `/activities` | `activities` | 运动记录；`?date=YYYY-MM-DD` 指定日期，`&new=1` 自动打开新增运动抽屉 |
 | `/concerns` | `concerns` | 我的困扰列表与添加表单 |
 | `/concerns/:id` | `concern-detail` | 困扰详情：编辑/删除、AI 分析、计划入口 |
@@ -134,6 +150,7 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | `frontend/src/views/HomeView.vue` | 今日概览：今日真实统计（未知显示“—”）、未知提示、最近一餐（底部统计页脚 / 虚线空态）与六个快捷入口；底部两列等高对齐 |
 | `frontend/src/views/MealsView.vue` | 饮食记录列表：`?date=` 日期导航、当天列表、进入手动/拍照录入 |
 | `frontend/src/views/MealNewView.vue` | 记一餐：`?date=` 默认日期、手动填写 / 拍照识别切换（`?mode=photo`）、保存后返回该日列表 |
+| `frontend/src/views/MealEditView.vue` | 修改餐食：`GET /api/meals/:id` 加载并复用 `MealForm` 编辑模式，保存后提示“这一餐已更新”并返回该餐日期的列表；404/422 显示“餐食不存在” |
 | `frontend/src/views/ActivitiesView.vue` | 运动记录：`?date=` 日期导航、双栏看板（当天概览 + 项目时长占比 `.activity-breakdown`、运动记录）、新增运动抽屉（`?new=1` 自动打开） |
 | `frontend/src/views/ConcernsView.vue` | 我的困扰：左侧添加困扰表单（字段/服务端错误回填）与右侧列表等高对齐，空态虚线徽章、状态标签、底部统计页脚，进入详情 |
 | `frontend/src/views/ConcernDetailView.vue` | 困扰详情：编辑/删除困扰、分析困扰与重试、已有分析时的计划入口卡片 |
@@ -143,8 +160,8 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | `frontend/src/state/toast.ts` | 跨页面保存提示 toast |
 | `frontend/src/components/NavIcon.vue` | 侧边栏/底部导航的五个内联 SVG 图标 |
 | `frontend/src/components/DateNavigator.vue` | 共享日期导航：日历徽标 + 本地化日期 + 相对日期胶囊；分段前一天/后一天、原生日期输入胶囊、回到今天（今天时禁用）；窄屏两行 |
-| `frontend/src/components/MealCard.vue` | 共享单餐卡片（首页最近一餐与饮食列表复用），支持可选 `footer` 插槽放首页底部统计 |
-| `frontend/src/components/MealForm.vue` | 多明细手动记餐表单、提交状态、字段错误回填 |
+| `frontend/src/components/MealCard.vue` | 共享单餐卡片（首页最近一餐与饮食列表复用），支持可选 `footer` 插槽放首页底部统计，并提供“修改”链接进入 `/meals/:id/edit` |
+| `frontend/src/components/MealForm.vue` | 多明细手动记餐/修改餐食表单（可选 `meal` 进入编辑模式）、提交状态、字段错误回填；营养为空时提示由文本 Agent 估算 |
 | `frontend/src/components/MealList.vue` | 当天餐次与营养展示（复用 `MealCard`） |
 | `frontend/src/components/ActivityForm.vue` | 记运动表单：运动项目、时间、时长、可选强度、字段错误回填；`compact` 模式用于抽屉 |
 | `frontend/src/components/ActivityList.vue` | 当天运动记录展示：标题计数胶囊、图标徽章记录卡（项目、时间、强度、消耗未知、时长胶囊）、虚线空态（圆形徽章 +「记下第一次运动」）与加载/错误态 |
@@ -155,35 +172,42 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | `frontend/src/api/concerns.ts` | 困扰、分析、一周计划与计划项、采用计划的类型和 API 封装 |
 | `frontend/src/api/meal-drafts.ts` | 草稿上传/查询/确认/丢弃 API 封装 |
 | `frontend/src/api/reports.ts` | 联合报告类型与 `GET /api/reports` 封装 |
-| `frontend/e2e/` | Playwright 用例：手动记餐回归、首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新持久化、拍照记餐、记运动抽屉与联合报告、困扰列表 → 详情 → 计划全流程、日期与报告周期 URL 上下文、手机底部五项导航切换 |
+| `frontend/e2e/` | Playwright 用例（7 个文件 10 条）：手动记餐回归、首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新持久化（含文本 Agent 估值与首页统计）、修改餐食与不存在餐食、拍照记餐（含未匹配食物营养估算）、记运动抽屉与联合报告、困扰列表 → 详情 → 计划全流程、日期与报告周期 URL 上下文、手机底部五项导航切换 |
 | `frontend/scripts/dev-e2e.mjs` | E2E 前端启动器（`:5174`，代理到 `:3001`） |
 | `backend/server.ts` | 进程入口、优雅关闭 |
 | `backend/src/app.ts` | Express 中间件、路由与依赖注入 |
-| `backend/src/routes/` | `meals`、`activities`、`meal-drafts`、`reports`、`concerns`、`weekly-plans`、`foods`、`session`、`health` 路由 |
-| `backend/src/services/meals.ts` | 手动记餐事务写入、营养快照、按日查询 |
+| `backend/src/routes/` | `meals`（POST/GET、GET/PATCH `/:id`）、`activities`、`meal-drafts`、`reports`、`concerns`、`weekly-plans`、`foods`、`session`、`health` 路由 |
+| `backend/src/services/meal-nutrition.ts` | 共享营养解析 `resolveMealItems`：先算 `food_reference`，再对空营养明细并行调用共享 `TextAgent` 的 `food_nutrition` 任务，失败/超时映射 502/504，不在本地估算 |
+| `backend/src/services/meals.ts` | 手动记餐、读取与整餐替换修改（事务外解析营养、事务内原位更新保留行 id/拍照元数据、按日查询） |
 | `backend/src/services/activities.ts` | 运动记录写入（能量相关字段保持 NULL）、按本地日查询 |
-| `backend/src/services/drafts.ts` | 草稿创建、食物库匹配、确认事务与幂等 |
+| `backend/src/services/drafts.ts` | 草稿创建、食物库匹配、确认事务与幂等（确认前在事务外预解析营养，行锁内复核，失败可重试） |
 | `backend/src/services/matching.ts` | 候选名称到食物库的别名/精确/包含匹配 |
 | `backend/src/services/reports.ts` | 报告区间、饮食/运动分别聚合、文字 Agent 调用与降级；提供近 7 天窗口与聚合给计划摘要复用 |
 | `backend/src/services/concerns.ts` | 困扰 CRUD、分析调用与落库、计划生成（可选近 7 天摘要）、草稿项改删、行锁幂等采用 |
 | `backend/src/services/session.ts` | 令牌生成/摘要、会话恢复与创建 |
-| `backend/src/agents/` | `VisionAgent`/`ReportAgent`/共享 `TextAgent` 类型、两套第四版独立提示词、Fake 实现与运行时装配（仅 fake） |
+| `backend/src/agents/` | `VisionAgent`/`ReportAgent`/共享 `TextAgent` 类型（任务含 `concern_analysis`/`weekly_plan`/`food_nutrition`）、各自独立提示词与 strict 输出契约、Fake 实现（`FakeTextAgent` 含每 100g 营养表）与运行时装配（仅 fake） |
 | `backend/src/storage/` | 本地图片存储抽象 |
-| `backend/src/domain/` | zod 校验（含运动/草稿/报告/困扰/计划）、时区换算、DTO、Agent 输入输出契约 |
+| `backend/src/domain/` | zod 校验（含运动/草稿/报告/困扰/计划/餐食修改）、时区换算、DTO、Agent 输入输出契约（含 `FoodNutritionAgentInput` 与输出 schema） |
+| `backend/Dockerfile`、`backend/.dockerignore` | Railway 后端镜像：`node:22-bookworm-slim`，`npm ci --include=dev --legacy-peer-deps`、构建期生成 Prisma Client、类型检查、`CMD npm run start`（`tsx server.ts`） |
+| `frontend/Dockerfile`、`frontend/.dockerignore` | Railway 前端多阶段镜像：Node 22 构建 `dist`，`nginx:stable-alpine` 托管 |
+| `frontend/nginx/default.conf.template` | Nginx 运行时模板：`PORT` / `BACKEND_UPSTREAM` 经官方入口 `envsubst` 渲染；Vue Router `try_files` 回退、`/api/` 原样转发、`/healthz`、缓存与 12m 上传限制 |
 | `backend/scripts/start-test-backend.ts` | 启动时注入 Fake Vision/Report/Text Agent 的测试后端 |
 | `backend/scripts/check-test-backend.ts` | API 测试前校验测试后端健康与 vision/report/text 三个 Fake Agent 注入 |
-| `backend/scripts/prepare-test-db.ts` | 仅操作 `diet_test` 的测试库基线/迁移/演示食物准备（含 003） |
-| `backend/tests/*.api.test.ts` | HTTP/API 测试（手动、拍照草稿、运动记录、联合报告、困扰与一周计划） |
+| `backend/scripts/prepare-test-db.ts` | 仅操作 `diet_test` 的测试库基线/迁移/演示食物准备（含 003、004） |
+| `backend/tests/*.api.test.ts` | HTTP/API 测试（手动、拍照草稿、运动记录、联合报告、困扰与一周计划、未知食物营养估算与餐食修改；5 个文件 52 条） |
 | `db/schema.sql` | 完整结构基线（已包含 `activity_logs`、第二版表/列与第四版困扰/计划四张表） |
+| `db/migrations/001_create_sessions.sql` | 会话表幂等前向迁移 |
 | `db/migrations/002_photo_agent.sql` | 第二版幂等前向迁移 |
 | `db/migrations/003_concerns_and_plans.sql` | 第四版幂等前向迁移：困扰、分析、计划、计划项四张表及约束/索引/RLS |
-| `docs/api.md` | 接口说明（第一版） |
-| `docs/architecture.md` | 第一版关键设计决定 |
+| `db/migrations/004_demo_foods.sql` | 第六版幂等迁移：按固定 UUID 补齐米饭、番茄炒蛋、苹果、鸡胸肉 4 条演示食物（按 `id` 或 `name` 去重） |
+| `docs/api.md` | 接口说明（含营养快照规则、`GET/PATCH /api/meals/:id`、草稿确认与 Agent 错误码） |
+| `docs/architecture.md` | 架构与关键设计决定（含文本 Agent 边界、餐食写入/修改/草稿确认流程与营养规则） |
 | `docs/phase-2-architecture.md` | 第二版架构、Agent 边界与数据模型 |
 | `docs/phase-2-testing.md` | 第二版测试隔离方式、命令、实际执行结果、失败修复与真实模型状态 |
 | `docs/phase-3-testing.md` | 第三版运动记录/联合报告的测试范围、命令、实际执行结果与边界证据 |
 | `docs/phase-4-testing.md` | 第四版接口清单、迁移、测试范围、命令、实际执行结果、硬边界证据与失败修复记录 |
 | `docs/phase-5-navigation.md` | 第五版多页面导航与 UI 打磨：路由/查询参数、共享布局、views/components 拆分、日期导航/首页/困扰/运动页界面实测、响应式与测试实际结果 |
+| `docs/railway-deploy.md` | Railway 部署（同仓库 frontend + backend 双服务、Supabase）：镜像与 Nginx、`BACKEND_UPSTREAM` 完整值、Cookie 与图片持久化核对、环境变量表、控制台填写清单、实际构建/联调结果与未执行项 |
 
 ## 快速开始
 
@@ -196,11 +220,11 @@ cd backend
 npm install
 Copy-Item .env.example .env   # 填入真实 DATABASE_URL 与模型配置（真实模型联调暂未实现）
 npm run prisma:generate
-npm run db:migrate            # 首次连接线上库时执行，会应用 002_photo_agent.sql 与 003_concerns_and_plans.sql
+npm run db:migrate            # 连接线上库时执行，前向应用尚未记录的迁移（当前含 002、003 与 004_demo_foods.sql）
 npm run dev                   # http://127.0.0.1:3000
 ```
 
-`db:migrate` 是前向迁移执行器：只执行 `db/migrations` 中尚未记录到 `diet._migrations` 的 SQL。已经存在的线上库以实际结构为基线，不需要重复建表。`activity_logs` 在第一版基线中已有，第三版没有新增迁移文件；第四版新增幂等迁移 `003_concerns_and_plans.sql`，第一至三版已有的库只需前向执行 003。`VISION_PROVIDER`、`REPORT_PROVIDER`、`TEXT_PROVIDER` 目前只支持 `fake`（测试/本地默认），真实模型适配器尚未实现。
+`db:migrate` 是前向迁移执行器：只执行 `db/migrations` 中尚未记录到 `diet._migrations` 的 SQL。已经存在的线上库以实际结构为基线，不需要重复建表。`activity_logs` 在第一版基线中已有，第三版没有新增迁移文件；第四版新增幂等迁移 `003_concerns_and_plans.sql`；第六版新增幂等迁移 `004_demo_foods.sql` 补齐 4 条演示食物，第一至五版已有的库只需前向执行 004（按 `id` 或 `name` 去重，不覆盖已有食物）。`VISION_PROVIDER`、`REPORT_PROVIDER`、`TEXT_PROVIDER` 目前只支持 `fake`（测试/本地默认），真实模型适配器尚未实现；`NODE_ENV=production` 下默认拒绝 fake Agent，演示部署需显式设置 `ALLOW_FAKE_AGENTS_IN_PRODUCTION=true`（见下文“Railway 部署”）。
 
 ### 2. 前端
 
@@ -228,9 +252,34 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -f db/seed-demo.sql
 
 该脚本只用于本地开发库，可重复执行。
 
+## Railway 部署
+
+同一 GitHub 仓库下用两个 Railway 服务部署前端与后端，数据库继续使用现有 Supabase（schema `diet`）；完整说明、实测记录与故障对照见 [`docs/railway-deploy.md`](docs/railway-deploy.md)。
+
+```text
+浏览器（HTTPS 公网域名）
+        │  页面与 /api 同源
+        ▼
+frontend 服务：nginx:stable-alpine（监听 8080，静态 dist + /api 反向代理 + history 回退）
+        │  BACKEND_UPSTREAM = http://backend.railway.internal:3000（私有网络，保留 /api 前缀）
+        ▼
+backend 服务：node:22-bookworm-slim（HOST=0.0.0.0，PORT=3000，npm run start → tsx server.ts）
+        │  Prisma Client 在镜像构建阶段生成
+        ▼
+现有 Supabase PostgreSQL · schema diet
+```
+
+- **仓库已有配置**：`backend/Dockerfile`（`npm ci --include=dev --legacy-peer-deps`、构建期 `npm run prisma:generate` 并校验 `generated/prisma/client.ts`、`npm run typecheck`、`CMD ["npm","run","start"]`）、`frontend/Dockerfile`（Node 22 构建 `dist` → `nginx:stable-alpine`）、`frontend/nginx/default.conf.template`。原仓库没有 Dockerfile、Nginx 或 Railway 配置；不提交 `railway.toml`（Railway Config as Code 已标记 deprecated），健康检查与重启策略在控制台填写。
+- **两个服务的 Root Directory**：Railway 中分别填 `/backend` 与 `/frontend`（各自目录根下的 `Dockerfile` 会被自动识别），构建上下文为各自目录；`db/migrations` 在仓库根目录，因此镜像内不含迁移，现有 Supabase 库请先在本地按上文 `npm run db:migrate` 执行（不在 Railway 上跑 pre-deploy）。
+- **frontend 变量 `BACKEND_UPSTREAM` 的完整值**：`http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:${{backend.PORT}}`；当后端服务名为 `backend`、`PORT=3000` 时解析为 `http://backend.railway.internal:3000`。Nginx 用官方入口脚本按 `NGINX_ENVSUBST_FILTER="^(BACKEND_UPSTREAM|PORT)$"` 在容器启动时渲染模板，`proxy_pass ${BACKEND_UPSTREAM};` 无尾部斜杠与路径，所以 `/api/...` 原样转发；`BACKEND_UPSTREAM` 主机名在 Nginx 启动时解析，因此应先部署 backend 并等其健康，再把 frontend 的重启策略设为 `ALWAYS`。
+- **backend 环境变量**（按代码）：`DATABASE_URL`（现有 Supabase 连接串，密钥占位符 `postgresql://postgres.<project-ref>:<password>@<supabase-host>:5432/postgres?sslmode=require`）、`DB_SCHEMA=diet`、`PORT=3000`、`HOST=0.0.0.0`、`NODE_ENV=production`、`COOKIE_SECURE=true`、`VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake`、`ALLOW_FAKE_AGENTS_IN_PRODUCTION=true`（真实适配器接入前的显式演示开关，启动日志会打印警告）；`IMAGE_STORAGE_DIR` 默认 `/app/.local-storage/meal-images`，挂 Railway Volume（如 `/data`）时填 `/data/meal-images`。健康检查路径 `/api/health`，监听端口 `3000`。
+- **frontend 环境变量**：`PORT=8080`、`BACKEND_UPSTREAM=http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:${{backend.PORT}}`（等价字面值 `http://backend.railway.internal:3000`）；构建期无 `VITE_*` 变量，`NGINX_ENVSUBST_FILTER` 已内置在镜像中。健康检查路径 `/healthz`，监听端口 `8080`，在控制台生成公网域名（HTTPS）。
+- **Cookie 与图片核对结论**：生产模式下 `diet_session` 为 `HttpOnly; Secure; SameSite=Lax; Path=/`，Nginx 透传 `Cookie`/`Set-Cookie` 并保留 `X-Forwarded-Proto: https`；浏览器同源请求 `/api`，刷新时 `POST /api/session` 复用会话（`created:false`，同一用户），删除后清 Cookie 并返回 401。拍照上传使用 `multer.memoryStorage()`，不依赖系统临时目录；原图只写入 `IMAGE_STORAGE_DIR`，确认/丢弃后删除，**只有未确认草稿的图片预览需要跨重启持久化**（可选单副本 Volume；不挂卷时已确认餐食不受影响，草稿仍可确认只是预览 404）。已确认餐食、运动、困扰/计划都在 Supabase。
+- **实际检查结果（2026-12-20）**：`backend` 的 `npm ci --include=dev --legacy-peer-deps`、`npm run prisma:generate`、`npm run typecheck` 退出码均为 0；`frontend` 的 `npm ci` 与 `npm run build` 退出码为 0（`dist/index.html` 0.64 kB、CSS 46.70 kB、JS 186.90 kB）。生产模式 `NODE_ENV=production` 下未设 `ALLOW_FAKE_AGENTS_IN_PRODUCTION` 会以“生产环境不允许使用 fake Agent…”退出（退出码 1），显式开启后打印警告并启动；在临时 PostgreSQL（`:55432`）与下载到临时目录的 nginx 1.28.0（Windows）上完成了 Cookie、multipart 上传、SPA 回退、`/api` 转发与 `/healthz` 联调；后端 API 回归 `npm run test:api` 5 个文件 40/40 通过。**本机没有 Docker，未执行真实 `docker build`/`docker run`，未实际部署到 Railway，未对真实 Supabase 执行迁移，前端 E2E 未重跑**；详见 [`docs/railway-deploy.md`](docs/railway-deploy.md) 第 8 节。（后续已部署上线：frontend `https://frontend-production-0dbb29f5.up.railway.app`、backend `https://backend-production-7e5ed1d9.up.railway.app`；Nginx 在启动时解析上游 IP，backend 每次重启后需在 Railway 手动 Restart/Redeploy frontend 刷新 `BACKEND_UPSTREAM` IP。第六版 `004_demo_foods.sql` 需在本地对线上库执行 `npm run db:migrate`，模型 provider 仍为 Fake。）
+
 ## 测试
 
-第五版测试沿用第二至四版方式：“**真实链路 + 固定 Agent 替身**”：浏览器/Vite/独立 Express 进程/真实 PostgreSQL 全部走真实实现，只在启动测试后端时通过 `VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake` 注入固定 Vision/Report/共享 Text Agent，替代外部模型调用。测试库固定为 `diet_test`，测试脚本、前端和日志中不包含真实 API Key；模型失败/超时通过仅 `FakeTextAgent` 读取的 `x-test-text: fail | timeout` 请求头注入。
+第二至六版测试沿用同一方式：“**真实链路 + 固定 Agent 替身**”：浏览器/Vite/独立 Express 进程/真实 PostgreSQL 全部走真实实现，只在启动测试后端时通过 `VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake` 注入固定 Vision/Report/共享 Text Agent，替代外部模型调用。测试库固定为 `diet_test`，测试脚本、前端和日志中不包含真实 API Key；模型失败/超时通过仅 `FakeTextAgent` 读取的 `x-test-text: fail | timeout` 请求头注入。
 
 详细说明、接口清单、触发方式、硬边界证据与失败修复记录见 [`docs/phase-2-testing.md`](docs/phase-2-testing.md)、[`docs/phase-3-testing.md`](docs/phase-3-testing.md)、[`docs/phase-4-testing.md`](docs/phase-4-testing.md) 与 [`docs/phase-5-navigation.md`](docs/phase-5-navigation.md)。
 
@@ -242,7 +291,7 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -f db/seed-demo.sql
 | 测试后端（注入 Fake Agent） | `cd backend && npm run start:test` | `http://127.0.0.1:3001` |
 | E2E 前端（代理到 `:3001`） | `cd frontend && npm run dev:test` | `http://localhost:5174` |
 
-- `test:db:setup` 可重复执行：已有测试库只跑幂等迁移（含第四版 `003_concerns_and_plans.sql`），全新库先应用 `db/schema.sql` 再运行迁移并补种演示食物；`prepare-test-db.ts` 拒绝非 `diet_test` 的数据库。
+- `test:db:setup` 可重复执行：已有测试库只跑幂等迁移（含第四版 `003_concerns_and_plans.sql` 与第六版 `004_demo_foods.sql`），全新库先应用 `db/schema.sql` 再运行迁移并补种演示食物；`prepare-test-db.ts` 拒绝非 `diet_test` 的数据库。
 - API/E2E 必须连接带 Fake Agent 的 `:3001` 测试后端，不要用普通 `npm run dev`（`:3000`）替代。`check:test-backend` 会同时校验 `vision`、`report`、`text` 均为 `fake-*`；本轮实测 `/api/health` 返回 `{"status":"ok","database":"up","agents":{"vision":"fake-vision-v1","report":"fake-report-v1","text":"fake-text-v1"}}`。
 - 安装依赖时若既有 `@vitest/coverage-v8` 与 `vitest` 的 peer 冲突，可使用 `npm install --legacy-peer-deps`（新增 `multer@2.5.0` 与 `@types/multer` 即如此安装）。
 
@@ -260,6 +309,7 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -f db/seed-demo.sql
 | frontend | `npx playwright test e2e/activity.spec.ts` | 只运行记运动 E2E |
 | frontend | `npx playwright test e2e/concern-plan.spec.ts` | 只运行困扰 → 详情 → 计划 E2E |
 | frontend | `npx playwright test e2e/navigation.spec.ts` | 只运行日期/报告周期 URL 上下文与手机五页切换 E2E |
+| frontend | `npx playwright test e2e/meal-edit.spec.ts` | 只运行修改餐食与不存在餐食 E2E |
 | frontend | `npm run build` | `vue-tsc -b && vite build` |
 
 可选环境变量：`TEST_DATABASE_URL`、`TEST_API_BASE`（默认 `http://127.0.0.1:3001`）、`E2E_BASE_URL`（默认 `http://localhost:5174/`）、`E2E_FRONTEND_PORT`。
@@ -287,7 +337,38 @@ cd D:\diet-management\frontend
 npm run test:e2e
 ```
 
-### 最近一次实际执行结果（2026-12-20，第五版多页面导航 + UI 打磨）
+### 最近一次实际执行结果（2026-12-21，第六版：未知食物营养估算与修改餐食）
+
+- 环境：测试库 `diet_test`（`127.0.0.1:55432`，`npm run test:db:setup` 重建/幂等迁移就绪）；测试后端 `npm run start:test`（`:3001`，注入 Fake Vision/Report/Text Agent）；E2E 前端 `npm run dev:test`（`:5174`，代理到 `:3001`）。
+- 后端类型检查：`cd backend && npm run typecheck`（`tsc --noEmit`）退出码 0。
+- 后端 API 测试 `npm run test:api`：实测 **5 个测试文件、52 条测试全部通过**（`Test Files 5 passed (5)`、`Tests 52 passed (52)`，7.53s）；开头校验输出 `[test-backend] ok: http://127.0.0.1:3001 (vision=fake-vision-v1, report=fake-report-v1, text=fake-text-v1)`：
+
+| 测试文件 | 通过数 | 第六版覆盖要点 |
+|---|---:|---|
+| `backend/tests/meals.api.test.ts` | 15 / 15 | 自定义食物由 Fake 文本 Agent 估算并标记 `text_agent`；食物库引用按每 100g 计算、营养为空的库食物交给文本 Agent；Agent 失败/超时返回可重试 502/504 且不写库；纯食物库引用不调用文本 Agent；`GET /api/meals/:id` 归属与 404/422；`PATCH /api/meals/:id` 整餐替换、按 `id` 或同 `foodId` 原地匹配、校验 422、跨会话 404、Agent 失败/超时不改原餐食 |
+| `backend/tests/recognition-drafts.api.test.ts` | 8 / 8 | 第二版草稿回归 + 确认草稿含未匹配食物时由文本 Agent 估算、失败/超时 502/504 不写库且可重试确认、修改拍照确认餐食保持 `source/recognition_draft_id` 与照片元数据、确认请求夹带营养字段 422 |
+| `backend/tests/nutrition-reports.api.test.ts` | 11 / 11 | 第二版报告 + 第三版联合报告回归 + 手动构造历史 NULL 明细验证读取保持 `NULL`、报告计入未知不按 0 计 |
+| `backend/tests/concerns-plans.api.test.ts` | 10 / 10 | 第四版困扰、分析、一周计划与采用回归（未改） |
+| `backend/tests/activities.api.test.ts` | 8 / 8 | 第三版运动接口回归（未改） |
+
+- 前端构建：`cd frontend && npm run build`（`vue-tsc -b && vite build`）通过，输出 `dist/index.html` 0.64 kB、`dist/assets/index-BZB5smsN.css` 46.86 kB（gzip 9.40 kB）、`dist/assets/index-BEj8fVK-.js` 190.31 kB（gzip 64.60 kB）。
+- 前端 E2E `npx playwright test e2e`：实测 **7 个测试文件、10 条测试全部通过**（10 passed，5.0s）：
+
+| 测试文件 | 结果 | 第六版覆盖要点 |
+|---|---|---|
+| `frontend/e2e/meal.spec.ts` | 通过 | 第一版手动记餐回归（保持原交互与文案） |
+| `frontend/e2e/meal-persistence.spec.ts` | 通过 | 首页 → 记一餐（自定义 `测试米饭-*` 120g）→ 卡片 `139 千卡` / 蛋白 3.12g、无“热量未知” → 刷新仍在 → 首页已知热量 139 kcal、蛋白质 3.1g、无 `.unknown-note` |
+| `frontend/e2e/meal-edit.spec.ts`（新增 2 条） | 通过 | ① 创建 `edit-米线-*` 120g → 132 千卡 → 点“修改”进入 `/meals/:id/edit` 带出原值 → 改晚餐 18:30、改名 `鸡胸肉-*` 200g、新增库食物米饭 100g → PATCH 200 → 返回 `/meals?date=2026-12-17`、toast“这一餐已更新”、整餐 `382 千卡`（鸡胸肉 266 千卡/蛋白 49.2g、米饭 116 千卡）、刷新保留且旧名称消失；② 访问不存在的餐食显示“餐食不存在”，可返回饮食记录 |
+| `frontend/e2e/photo-meal.spec.ts` | 通过 | 上传识别草稿 → 米饭改 120g → 确认未匹配菜品 `小菜-e2e-*` 80g 由 Fake 文本 Agent 估算为 `120 千卡`/蛋白 6.4g，整餐 `259 千卡`，不再“热量未知”；刷新仍在；`mode=photo` 保留 |
+| `frontend/e2e/navigation.spec.ts`（3 条） | 通过 | 指定日期上下文保存、报告周期/基准日期 URL 刷新与后退、390px 手机底部五项导航切换 |
+| `frontend/e2e/concern-plan.spec.ts` | 通过 | 困扰 → 分析 → 计划 → 修改 → 采用 → 刷新全流程 |
+| `frontend/e2e/activity.spec.ts` | 通过 | 记运动抽屉与联合报告回归 |
+
+- 失败修复记录：
+  - `backend/tests/meals.api.test.ts` 的“食物库营养为空”用例临时插入的 `无营养资料-*` 食物最初未清理，排序落在“番茄炒蛋”之前，导致 `frontend/e2e/meal.spec.ts` 的食物下拉 label 选择器失配；已为该用例加 `try/finally` 按 `id` 删除临时食物并清理测试库遗留行，重跑 API 52/52 与 E2E 10/10 均通过。
+  - 本机无法访问 `github.com:443`，git push 需在用户本地执行；README、`docs/phase-4-testing.md`、`docs/phase-5-navigation.md` 为工作区既有改动/未跟踪文件，未纳入第六版提交。
+
+### 第五版历史结果（2026-12-20，多页面导航 + UI 打磨）
 
 - 后端类型检查：`cd backend && npx tsc --noEmit`，退出码 0，无类型错误（本轮仅改前端，后端未改动）。
 - 前端构建：`cd frontend && npm run build`，`vue-tsc -b && vite build` 通过（退出码 0，约 0.47s；输出 `dist/index.html` 0.64 kB、`dist/assets/index-DAvzmrf_.css` 46.70 kB（gzip 9.37 kB）、`dist/assets/index-0zWPPkje.js` 186.90 kB（gzip 63.73 kB））。
@@ -324,9 +405,9 @@ npm run test:e2e
 
 ### 真实模型联调状态
 
-**未执行。** 当前 `backend/src/agents/index.ts` 的 `createRuntimeDependencies()` 只接受并接入了 `fake` provider（`VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake`；生产环境使用 fake 会直接报错），真实视觉/报告/文字模型适配器尚未实现；本次所有 API 与 E2E 测试调用的都是固定 `FakeVisionAgent` / `FakeReportAgent` / `FakeTextAgent`，没有调用任何外部模型、没有产生模型调用日志，也没有把任何真实 API Key 写入仓库、前端、测试或输出。`x-test-text` 请求头只被 `FakeTextAgent` 读取。真实联调需在单独、显式配置的环境中进行，不复用 `scripts/start-test-backend.ts`。
+**未执行。** 当前 `backend/src/agents/index.ts` 的 `createRuntimeDependencies()` 只接受并接入了 `fake` provider（`VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake`；`NODE_ENV=production` 下使用 fake 默认直接报错，只有在显式设置 `ALLOW_FAKE_AGENTS_IN_PRODUCTION=true` 的知情演示部署中才允许并打印警告，Railway 演示部署即使用该开关），真实视觉/报告/文字模型适配器尚未实现；本项目所有 API 与 E2E 测试调用的都是固定 `FakeVisionAgent` / `FakeReportAgent` / `FakeTextAgent`，没有调用任何外部模型、没有产生模型调用日志，也没有把任何真实 API Key 写入仓库、前端、测试或输出。`x-test-text` 请求头只被 `FakeTextAgent` 读取，第六版也用于模拟营养估算失败/超时。真实联调需在单独、显式配置的环境中进行，不复用 `scripts/start-test-backend.ts`。
 
-CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/测试 + 前端构建；第二至五版测试需按上表启动测试后端与测试库，CI 尚未更新）。
+CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/测试 + 前端构建；第二至六版测试需按上表启动测试后端与测试库，CI 尚未更新）。
 
 ## 验收路径
 
@@ -344,16 +425,18 @@ CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/�
 
 1. 打开首页 `http://127.0.0.1:5173/`，首次访问自动创建匿名会话；首页只展示今日摘要、最近一餐和快捷入口。
 2. 点击快捷入口“记一餐”（或左侧“饮食记录” → “+ 记一餐”），进入 `/meals/new?date=<今天>`；选择“午餐”，添加一条食物库明细（如米饭 150g）和一条自定义明细（如番茄炒蛋，半份）。
-3. 点击“保存这一餐”，提示“这一餐已保存”并返回 `/meals?date=<录入日期>`，列表出现两条明细，米饭显示按克数计算的营养，番茄炒蛋显示“热量未知”。
-4. 刷新 `/meals?date=<日期>`，URL 中的日期与记录保持不变；回到首页，最近一餐与今日统计随真实记录更新（只有未知营养时热量/蛋白质显示“—”）。
+3. 点击“保存这一餐”，提示“这一餐已保存”并返回 `/meals?date=<录入日期>`，列表出现两条明细：米饭显示按克数计算的营养（150g → 174 千卡）；番茄炒蛋无克数按 `portionNote` 交给文本 Agent 估算（当前 Fake Agent 命中关键字按 100g 估算为 85 千卡/蛋白 4.8g），明细带 `nutrition_source = text_agent`，不再显示“热量未知”。
+4. 刷新 `/meals?date=<日期>`，URL 中的日期与记录保持不变；回到首页，最近一餐与今日统计随真实记录更新（文本 Agent 估值计入已知热量与蛋白质；只有历史遗留未知明细时才显示“—”并提示未知条数未按 0 计）。
 5. 在饮食记录页切换前一天/后一天，日期写入 `?date=`，只看到对应本地日的记录；浏览器后退可回到之前的日期。
+6. **修改已添加的餐食（第六版）**：在饮食记录卡片或首页最近一餐卡片上点击“修改”，进入 `/meals/<餐食 ID>/edit`，表单带出原餐次、时间和明细；修改餐次/时间/食物/克数或增删明细后点击“保存修改”，提示“这一餐已更新”并返回该餐日期的列表 `/meals?date=<原日期>`，卡片显示重新计算的营养（新增自定义食物仍由文本 Agent 估算），刷新后修改保留。访问不存在或非法的餐食 id 时显示“餐食不存在”并可返回饮食记录。
+7. 接口示例：`POST /api/meals`，`GET /api/meals?date=YYYY-MM-DD`，`GET /api/meals/:id`，`PATCH /api/meals/:id`（整餐替换，明细可带原 `id`）；未知食物营养估算失败/超时返回可重试的 `502 AGENT_FAILED` / `504 AGENT_TIMEOUT` 且不写库；营养规则与字段限制见 [`docs/api.md`](docs/api.md)。
 
 ### 拍照记餐（第二版）
 
 1. 在测试环境中打开 `http://localhost:5174/`（后端为 `:3001` 的 Fake Agent 测试后端），点击首页快捷入口“拍照记餐”（或饮食记录页的“拍照记餐”），进入 `/meals/new?date=<日期>&mode=photo`。
 2. 在“拍照记餐”区域选择“照片餐别/拍照时间”，上传一张餐食照片，点击“识别照片”。
 3. 等待出现两条识别候选（如“米饭 150 克”“番茄炒蛋 120 克”），此时当天餐次列表不会出现这顿饭。
-4. 把米饭重量改成 `120`，点击“保存识别结果”。页面返回 `/meals?date=<所选日期>`，列表出现米饭 `120 克` 和按食物库重算的热量；未匹配食物库或只有文字份量的明细显示“热量未知”。
+4. 把米饭重量改成 `120`，点击“保存识别结果”。页面返回 `/meals?date=<所选日期>`，列表出现米饭 `120 克` 和按食物库重算的热量（139 千卡）；未匹配食物库、多匹配按自定义保存或只有文字份量的明细由文本 Agent 估算营养（Fake Agent 下 80g 未匹配菜品为 120 千卡），确认前候选列表提示“营养待估算/营养由文本 Agent 估算”，保存后不再显示“热量未知”。历史遗留的无营养明细仍显示“热量未知”。
 5. 刷新列表页，确认后的餐食仍在当天列表中；未确认的草稿不计入报告。再次进入拍照记餐时 `mode=photo` 保留在 URL 中，刷新后仍停留在拍照识别标签。
 6. 报告接口示例：`GET /api/reports?period=week&anchor=2026-12-09`（需带会话 Cookie），返回 `diet`、`activity`、`metrics`、`habits`、`narrative`、`range`、`empty`。
 
@@ -387,8 +470,9 @@ CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/�
 - 创建用户和会话在同一个事务中完成；已有有效 Cookie 时直接恢复，不重复建用户。
 - 客户端不能指定 `user_id`；所有查询和写入都使用会话解析出的用户。
 - 餐食/运动时间必须带时区偏移或 `Z`，后端存 `timestamptz`，查询按用户时区换算本地日边界；运动的跨日归属按 `started_at` 开始时间计算，与饮食记录同一套时区逻辑；报告的周/月/年区间同样按用户时区计算。
-- 营养只在“有食物引用 + 有克数”时计算；没有数据就保留 `NULL`，同时不写 `nutrition_source`。
-- 第二版硬边界：Agent 只提议、后端决定；模型不得生成营养值或直接写库；营养只来自食物库；草稿不计入报告；一个草稿最多生成一餐；未知营养/缺体重/未知活动消耗保持 `NULL`，不能当 0。
+- 营养快照（第六版起）：食物库引用且有克数且至少一项营养非空时本地计算（`nutrition_source = food_reference`）；其余明细（自定义食物、只有份量说明无克数、食物库营养全空）由共享文本 Agent 的 `food_nutrition` 任务估算整份营养（`nutrition_source = text_agent`）。后端不在本地猜测；Agent 失败/超时（502/504，可重试）整次请求不写库。历史遗留的无营养明细读取时保持 `NULL`，不当 0。
+- 第二版硬边界：Agent 只提议、后端决定；模型不得生成营养值或直接写库；第二版当时营养只来自食物库，第六版起未知食物营养由文本 Agent 估算（草稿确认仍不会接受客户端提交的营养字段）；草稿不计入报告；一个草稿最多生成一餐；缺少可靠依据的运动消耗保持 `NULL`，不能当 0。
+- 第六版硬边界：未知食物营养必须走现有共享 `TextAgent` 的 `food_nutrition` 任务，输出经 strict zod 校验后才写入（`energyKcal` 必填非负、其余可空非负），当前只接入 Fake 实现；Agent 调用在写事务之外，失败/超时（8 秒）映射为可重试 502/504 且不落库，不产生半成品或本地兜底；`PATCH /api/meals/:id` 为整餐替换，明细 `id` 必须属于该餐且不重复，跨会话/不存在返回 404 `MEAL_NOT_FOUND`，原地更新保留行 `id` 与拍照元数据，`source`/`recognition_draft_id` 不变；历史遗留营养 `NULL` 明细保持未知、不按 0 计。
 - 第三版硬边界：运动记录同样只信任会话用户；运动时长只接受 1..1440 的整数分钟；运动消耗缺少可靠依据时 `estimated_energy_kcal` 与 `estimation_method` 成对写 `NULL`，运动 DTO 返回 `estimatedEnergyKcal: null` 与 `estimationMethod: null`；客户端不能提交热量字段；联合报告的饮食与运动分别按用户和时间区间聚合，不通过会重复计数的 join 合并。
 - 第四版硬边界：困扰、分析、计划、计划项的归属全部由服务端从匿名会话取得，跨会话与跨计划访问一律 404；文字 Agent 只做分析与计划草案生成，输出必须通过 strict zod 校验后后端才落库，失败/超时不写半成品且可重试；近 7 天饮食/运动摘要默认不纳入，只有用户显式勾选（`includeRecentSummary === true`）才计算本人窗口统计，未勾选时数据库保持 SQL `NULL` 并由 CHECK 约束强制成对一致；计划中的运动只存在于 `weekly_plan_items`，不写入 `activity_logs`、不改变实际运动记录与报告；草稿至少保留一项，采用后在事务内行锁下只生效一次，重复/并发采用不产生第二次写入，采用后草稿改删被拒绝。
 - 确认请求 strict zod 拒绝客户端夹带营养字段；草稿候选原始 `candidates` 不被确认覆盖；确认后的餐食 `source='photo'`，手动餐食 `source='manual'`。
@@ -397,12 +481,12 @@ CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/�
 ## 已知边界
 
 - 第一版只支持同一浏览器的匿名身份；清除 Cookie 等于换新用户，尚不支持账号绑定或跨设备同步。
-- 自定义食物没有营养来源，只记录名称、克数和份量说明。
+- 第六版起自定义食物与营养为空的库食物会在保存/修改/草稿确认时由共享文本 Agent 估算整份营养并写入快照；当前 `TextAgent` 只接入 `FakeTextAgent`（关键字每 100g 表），真实文本模型适配器尚未实现，因此估值仅用于演示/测试，不代表真实营养数据。历史遗留（第六版之前写入或非 API 写入）的无营养明细保持未知、不按 0 计；修改一条餐食会重新估算其全部明细，不保留旧估值版本。
 - 第二版已实现拍照记餐草稿/确认链路和报告聚合/降级，但**真实视觉模型与报告模型适配器尚未实现、真实模型联调未执行**；测试使用 Fake Agent。
-- 图片目前用本地 `LocalImageStore`（`backend/.local-storage/meal-images`）保存，尚未接入 Supabase 私有存储、限流、真实图片重编码/去 EXIF/最长边压缩。
+- 图片目前用本地 `LocalImageStore`（默认 `backend/.local-storage/meal-images`，镜像内 `/app/.local-storage/meal-images`）保存，尚未接入 Supabase 私有存储、限流、真实图片重编码/去 EXIF/最长边压缩。Railway 上容器文件系统是临时的：只有未确认草稿的图片预览需要跨重启保留（可挂单副本 Volume 到 `/data` 并设 `IMAGE_STORAGE_DIR=/data/meal-images`）；不挂卷时已确认餐食不受影响、草稿仍可用数据库候选确认，只是预览图 404。长期多副本方案需把 `ImageStore` 换成 Supabase 私有存储（见 [`docs/railway-deploy.md`](docs/railway-deploy.md)）。
 - 第三版运动记录只保存活动类型、开始时间、时长与可选强度；**运动热量估算尚未实现**（缺少可靠体重/MET/计算版本依据），因此所有新记录的运动消耗保持 `NULL`，报告中的 `activityEnergyKcalKnown` 为 `null` 并明确标注“未知、未按 0 计”。
 - 报告已独立为 `/reports` 页面，前端提供“本周/本月”切换并通过 `?anchor=` 锚定基准日期；`year` 周期接口已支持并有 API 测试，但页面暂未提供“本年”切换按钮，也没有按月/按年的历史报告浏览列表（只能通过基准日期或 URL 查看对应时段）。
-- 第五版前端使用 history 路由：Vite 开发/测试服务器已自动回退到 `index.html`；生产环境静态托管若未配置“非静态资源请求回退到 `index.html`”，刷新或直达 `/meals/new`、`/concerns/:id/plan` 等子路径会 404（需在托管层或反向代理配置 fallback，并继续把 `/api` 转发给后端）。
-- 第四版真实文字模型适配器尚未实现，`TEXT_PROVIDER` 目前仅支持 `fake`；真实视觉/报告/文字模型联调均未执行。
+- 第五版前端使用 history 路由：Vite 开发/测试服务器已自动回退到 `index.html`；生产环境静态托管若未配置“非静态资源请求回退到 `index.html`”，刷新或直达 `/meals/new`、`/concerns/:id/plan` 等子路径会 404。Railway 部署已提供 `frontend/nginx/default.conf.template`（`try_files $uri $uri/ /index.html` 回退 + `/api/` 同源转发）满足这两项要求；改用其他托管方式时仍需自行配置 fallback 与 `/api` 转发。
+- 真实文字模型适配器尚未实现，`TEXT_PROVIDER` 目前仅支持 `fake`（第六版新增的营养估算任务同样只有 `FakeTextAgent` 实现）；真实视觉/报告/文字模型联调均未执行。
 - 困扰的编辑/删除与分析与困扰计划已拆分为 `/concerns/:id` 与 `/concerns/:id/plan` 两个页面，但每个页面仍只展示最新一条分析与最新创建的一份计划：同一困扰可多次分析或生成计划，暂不支持切换到历史分析/旧计划，也不支持取消采用、删除整份计划或编辑/删除分析结果；困扰列表暂无分页、搜索或状态筛选。
 - 时区在会话创建/更新时写入用户记录；跨时区旅行后重新打开页面会按浏览器时区更新。

@@ -2,6 +2,8 @@
 
 执行日期：2026-12-20。以下命令、文件与结果均为本仓库实际执行所得，所有改动（含第一至三版）保持未提交。
 
+> **第五版说明（后续更新）**：本文件第 1–7 节是**第四版当时**的测试范围、执行结果与失败记录，保留为历史记录（当时前端为单页仪表盘 + 极简 hash 路由，E2E 为 5 个文件 5 条、API 为 5 个文件 40 条）。第五版已完成前端 Vue Router history 多页面重构、界面统一打磨，并更新 E2E 为 6 个文件 8 条（API 5 个文件 40 条不变）：困扰与计划现位于 `/concerns`、`/concerns/:id`、`/concerns/:id/plan`（不再使用 `#/concerns` 等 hash 路径），新增 `navigation.spec.ts` 覆盖日期/报告周期 URL 上下文与手机底部五项导航；最新路由、界面与实测结果见 [`docs/phase-5-navigation.md`](phase-5-navigation.md)，README 的“最近一次实际执行结果”也已同步。下文涉及旧 hash 路由的表述均为第四版当时情况，已就地标注。
+
 ## 1. 范围与环境
 
 第四版沿用“真实链路 + 固定 Agent 替身”的测试方式：
@@ -104,24 +106,26 @@ npm run test:e2e -- e2e/concern-plan.spec.ts
 
 ### 3.3 前端 E2E（`npm run test:e2e`）
 
-Playwright 实际执行 **5 个测试文件、5 条测试，全部通过**（约 3.4s）：
+Playwright 实际执行 **5 个测试文件、5 条测试，全部通过**（约 3.4s）。以下为第四版当时结果；第五版更新后为 6 个文件 8 条全部通过，见 [`docs/phase-5-navigation.md`](phase-5-navigation.md)：
 
 | 测试文件 | 结果 | 覆盖要点 |
 |---|---|---|
-| `frontend/e2e/concern-plan.spec.ts`（新增） | 通过（约 1.8s） | 第四版全流程：新建困扰 → 分析 → 生成一周计划草稿（不勾选摘要）→ 修改一项 → 采用 → 刷新查看，见下方步骤 |
+| `frontend/e2e/concern-plan.spec.ts`（新增；第四版当时） | 通过（约 1.8s） | 第四版全流程：新建困扰 → 分析 → 生成一周计划草稿（不勾选摘要）→ 修改一项 → 采用 → 刷新查看，见下方步骤 |
 | `frontend/e2e/activity.spec.ts` | 通过（约 1.4s） | 第三版回归：记快走 30 分钟 → 保存 → 刷新 → 概览与联合报告仍显示（未修改） |
 | `frontend/e2e/meal.spec.ts` | 通过（约 1.5s） | 第一版既有手动记餐回归（未修改） |
 | `frontend/e2e/meal-persistence.spec.ts` | 通过（约 1.3s） | 第一版既有记录 120 克食物、刷新后仍可见回归（未修改） |
 | `frontend/e2e/photo-meal.spec.ts` | 通过（约 1.3s） | 第二版既有拍照 → 改 120 克 → 确认 → 刷新可见回归（未修改） |
 
-`concern-plan.spec.ts` 的具体步骤：
+`concern-plan.spec.ts` 的具体步骤（**以下 1–6 步为第四版当时记录**，使用旧 hash 路由；第五版改为 history 多页面后的步骤见下方“第五版变更”）：
 
-1. `page.goto(baseUrl + "#/concerns")`，等待「添加困扰」标题；填写「困扰标题」（带随机后缀的唯一标题）和「困扰描述」，点击「添加困扰」并等待 `POST /api/concerns` 返回 201；断言 URL hash 匹配 `#/concerns/<uuid>`，详情页出现困扰标题与描述。
+1. （第四版当时）`page.goto(baseUrl + "#/concerns")`，等待「添加困扰」标题；填写「困扰标题」（带随机后缀的唯一标题）和「困扰描述」，点击「添加困扰」并等待 `POST /api/concerns` 返回 201；断言 URL hash 匹配 `#/concerns/<uuid>`，详情页出现困扰标题与描述。第五版对应用例从 `/concerns` 进入，断言路径为 `/concerns/<uuid>`。
 2. 点击「分析困扰」并等待 `POST /api/concerns/:id/analyze` 返回 201；断言 `.analysis-result` 可见，摘要含困扰标题，并展示「可能的影响因素」「可以尝试的行动」及 Fake 分析内容「日常节奏与压力」。
-3. 断言分析结果下出现「生成一周计划」；填写「可用时间」「饮食偏好」「活动限制」；断言复选框「纳入我近 7 天的饮食和运动摘要」**默认未勾选**。点击「制定一周计划」并等待 `POST /api/concerns/:id/plans` 返回 201；断言请求体为 `{ availableTime, dietaryPreferences, activityLimitations, includeRecentSummary: false }`，响应为 3 项 `draft`。断言 `.plan-card` 可见、`.status-pill` 精确文本为「草稿」、`.plan-item` 共 3 个、页面含「未纳入近 7 天摘要」、生成成功后复选框仍为未勾选。
+3. （第四版当时）断言分析结果下出现「生成一周计划」；填写「可用时间」「饮食偏好」「活动限制」；断言复选框「纳入我近 7 天的饮食和运动摘要」**默认未勾选**。点击「制定一周计划」并等待 `POST /api/concerns/:id/plans` 返回 201；断言请求体为 `{ availableTime, dietaryPreferences, activityLimitations, includeRecentSummary: false }`，响应为 3 项 `draft`。断言 `.plan-card` 可见、`.status-pill` 精确文本为「草稿」、`.plan-item` 共 3 个、页面含「未纳入近 7 天摘要」、生成成功后复选框仍为未勾选。第五版起详情页只显示计划入口 `.concern-next-step`（无计划时为「制定一周计划」链接），上述表单与生成步骤实际发生在 `/concerns/<uuid>/plan` 计划页。
 4. 修改第二个 `.plan-item`：点击「修改」，将「安排类别」改为 `other`，填写「安排标题」「安排说明」，点击「保存修改」并等待 `PATCH /api/weekly-plans/:id/items/:itemId` 返回 200；断言请求体 `{ category: "other", title, details }` 一致，保存后类别标签为「其他」、标题与说明已更新，状态仍为「草稿」。
 5. 点击「采用计划」并等待 `POST /api/weekly-plans/:id/adopt` 返回 200、`alreadyAdopted=false`；断言 `.status-pill` 精确文本变为「已采用」，计划卡内不再有「采用计划」「修改」「删除」按钮，修改后的标题仍在，`.adopted-note` 可见且不包含「已采用」（该精确文本只出现一次）。
-6. `page.reload()` 后断言 URL 仍为同一个 `#/concerns/<uuid>`；困扰标题、`.analysis-result`（含「可能的影响因素」）仍在；`.plan-card` 可见，整页仅 1 个 `.status-pill` 且为「已采用」，仍有 3 个计划项，第二项类别为「其他」、标题与说明为修改后的内容；`.adopted-note` 可见且不含「已采用」；「采用计划」「修改」「删除」按钮均不存在；摘要复选框仍未勾选。
+6. （第四版当时）`page.reload()` 后断言 URL 仍为同一个 `#/concerns/<uuid>`；困扰标题、`.analysis-result`（含「可能的影响因素」）仍在；`.plan-card` 可见，整页仅 1 个 `.status-pill` 且为「已采用」，仍有 3 个计划项，第二项类别为「其他」、标题与说明为修改后的内容；`.adopted-note` 可见且不含「已采用」；「采用计划」「修改」「删除」按钮均不存在；摘要复选框仍未勾选。第五版刷新后停留在计划页 `/concerns/<uuid>/plan` 并断言上述计划卡与唯一 `.status-pill`，再点「← 返回困扰详情」确认分析结果仍在、详情页入口变为「查看一周计划」。
+
+**第五版变更**：`concern-plan.spec.ts` 仍为 1 条用例，改为 `/concerns` 新建 → 详情 `/concerns/<uuid>` 分析 → 点击 `.concern-next-step` 的「制定一周计划」进入 `/concerns/<uuid>/plan` → 填条件（摘要默认未勾选）→ 生成草稿 3 项 → 修改第二项 → 采用 → 刷新计划页断言唯一 `.status-pill` 为「已采用」→ 点「← 返回困扰详情」确认分析仍在且入口变为「查看一周计划」。第四版全部断言（`.analysis-result`、`.plan-card`、`.plan-item`、`.status-pill`、`.adopted-note` 及精确文案）保留。
 
 新 E2E 使用的标签/按钮/类名刻意避开既有回归选择器：困扰标题、困扰描述、添加困扰、分析困扰、可用时间、饮食偏好、活动限制、纳入我近 7 天的饮食和运动摘要、制定一周计划、安排类别、安排标题、安排说明、保存修改、修改、删除、采用计划、已采用；容器为 `.plan-card` / `.plan-item` / `.status-pill`。不包含「餐次」「克数」「保存这一餐」「用餐时间」「运动项目」「运动时长（分钟）」「保存运动」等既有文案。
 
@@ -138,7 +142,7 @@ Playwright 实际执行 **5 个测试文件、5 条测试，全部通过**（约
 | 重复/并发采用只保存一次 | 用例 8：重复采用返回同一 `adoptedAt/updatedAt/items` 且第二次 `alreadyAdopted=true`；并发两次采用恰好一次 `alreadyAdopted=false`、一次 `true`，状态与时间一致；实现上用事务内 `SELECT ... FOR UPDATE` 串行化 |
 | 空计划不可采用 | 用例 9：删除数据库中全部计划项后采用 409 `PLAN_EMPTY`，接口与数据库均保持草稿 |
 | 计划中的运动只是安排，不计入实际运动量/报告 | 用例 8/10：直接查库 `activity_logs` 行数不增加，`GET /api/activities` 仍为空，`GET /api/reports` 的 `activity` 统计与采用前完全相同；计划项说明写明“是计划安排，不代表已完成，也不会计入实际运动记录” |
-| 采用状态与修改内容刷新后保持 | E2E 第 5、6 步：刷新后仍停留在同一详情 hash，唯一 `.status-pill` 为「已采用」，修改后的第二项类别/标题/说明仍在，草稿操作按钮全部消失 |
+| 采用状态与修改内容刷新后保持 | E2E 第 5、6 步：第四版当时刷新后仍停留在同一详情 hash；第五版起刷新后仍停留在同一计划页路径 `/concerns/:id/plan`（返回详情后入口变为「查看一周计划」），唯一 `.status-pill` 为「已采用」，修改后的第二项类别/标题/说明仍在，草稿操作按钮全部消失 |
 | 第四版迁移幂等、仅操作测试库 | `003_concerns_and_plans.sql` 全部使用 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`；`test:db:setup` 连续执行成功，`prepare-test-db.ts` 拒绝非 `diet_test` 数据库 |
 | 第一至三版不回归 | API 其余 4 个文件 30 条全部通过；E2E 其余 4 个文件 4 条全部通过 |
 
@@ -152,7 +156,7 @@ Playwright 实际执行 **5 个测试文件、5 条测试，全部通过**（约
 2. **测试辅助时间戳格式**：Luxon `toFormat("yyyy-MM-dd'T'HH:mm:ssxxx")` 在 tsx 下把 `xxx` 当字面量输出，导致餐食/运动时间无时区偏移；改为 `toISO({ suppressMilliseconds: true })` 后得到带 `+08:00` 的本地时间，近 7 天窗口与边界断言通过。
 3. **测试后端需重启加载第四版路由与文字 Agent**：停止旧的 `:3001` 进程（`Stop-Process`），重新运行 `npm run start:test`，确认 `/api/health` 的 `agents` 包含 `text: "fake-text-v1"` 后再运行 API 测试。
 4. **复选框样式**：全局 `input:not([type="date"])` 会把 checkbox 拉成 100% 宽、44px 高；第四版样式在文件末尾用 `input[type="checkbox"]` 重置宽高、内边距、边框与背景，保留原生勾选外观和 `accent-color`，并保留焦点轮廓。
-5. **极简 hash 路由兼容旧锚点**：`#/concerns` 与 `#/concerns/<uuid>` 进入困扰页面，`#meal-form`、`#activity-form`、空 hash 等仍渲染仪表盘；从困扰页点击“记一餐/记运动”时在 `nextTick` 后滚动到表单，既有 E2E 锚点行为不变。
+5. **极简 hash 路由兼容旧锚点（第四版当时）**：当时 `#/concerns` 与 `#/concerns/<uuid>` 进入困扰页面，`#meal-form`、`#activity-form`、空 hash 等仍渲染仪表盘；从困扰页点击“记一餐/记运动”时在 `nextTick` 后滚动到表单，既有 E2E 锚点行为不变。第五版已移除该极简 hash 路由，改为 Vue Router history 多页面（`/concerns`、`/concerns/:id`、`/concerns/:id/plan` 等），旧的 `#meal-form`/`#activity-form` 锚点入口不再存在；详见 [`docs/phase-5-navigation.md`](phase-5-navigation.md)。
 6. 测试库按设计不会在每条测试前清空；每个测试通过新建匿名会话隔离数据；`PLAN_EMPTY` 用例通过直接删除该测试会话草稿的计划项行来触发。重复执行 `npm run test:api` 不依赖固定用户或固定记录数。
 
 ## 6. 真实模型联调状态
@@ -163,6 +167,6 @@ Playwright 实际执行 **5 个测试文件、5 条测试，全部通过**（约
 
 - 真实视觉、报告、文字模型适配器尚未实现；`TEXT_PROVIDER` 目前仅支持 `fake`。
 - 详情页只展示最新一条分析与最新创建的计划；同一困扰可多次分析/生成计划，但不能切换回历史分析或旧计划；暂不支持取消采用（恢复草稿）、删除整份计划或删除/编辑分析结果。
-- 困扰列表暂无分页、搜索或按状态筛选；前端只提供最小 hash 路由，没有独立的历史计划页。
+- 困扰列表暂无分页、搜索或按状态筛选；第四版当时前端只提供最小 hash 路由，没有独立的历史计划页（第五版已迁为 Vue Router 多页面，并为计划提供独立页面 `/concerns/:id/plan`，见 [`docs/phase-5-navigation.md`](phase-5-navigation.md)）。
 - E2E 只覆盖成功路径的新建 → 分析 → 生成 → 修改一项 → 采用 → 刷新；模型失败后的界面重试、草稿删除单项与“至少保留一项”提示由 API 测试与组件逻辑覆盖，未单独写 E2E。
 - 测试库按设计不会在每次 API 测试前清空；每个用例通过新建匿名会话实现用户隔离。如需彻底重置，可停止本地 PostgreSQL 后删除 `.pg-test`，再重新运行 `npm run test:db:setup`（会重建测试库）。
