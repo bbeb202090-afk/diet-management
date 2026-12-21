@@ -1,6 +1,7 @@
 import { prisma } from "../db";
 import {
   ACTIVITY_TYPE_NAMES,
+  estimateActivityEnergy,
   toActivityDto,
   type ActivityDto,
   type ActivityInput,
@@ -10,16 +11,21 @@ import { getLocalDayRange } from "../domain/time";
 /**
  * Persists an activity log. Identity always comes from the session user.
  *
- * Energy is intentionally left unknown (estimated_energy_kcal and
- * estimation_method both NULL): the current data does not include a reliable
- * validated weight + MET basis, and an Agent/model must never guess a calorie
- * number into the database. The CHECK constraint requires those two columns to
- * be NULL together.
+ * Energy is a deterministic local estimate (MET x reference weight 60kg x
+ * hours), persisted together with its method, MET, weight and calculation
+ * version so every number can be traced and recomputed. It is never produced
+ * by an Agent/model and the client cannot inject it. The CHECK constraint
+ * requires `estimated_energy_kcal` and `estimation_method` to be NULL together.
  */
 export async function createActivity(
   userId: string,
   input: ActivityInput,
 ): Promise<ActivityDto> {
+  const estimate = estimateActivityEnergy(
+    input.activityType,
+    input.durationMinutes,
+    input.intensity ?? null,
+  );
   const activity = await prisma.activity_logs.create({
     data: {
       user_id: userId,
@@ -28,11 +34,11 @@ export async function createActivity(
       started_at: new Date(input.startedAt),
       duration_minutes: input.durationMinutes,
       intensity: input.intensity ?? null,
-      estimated_energy_kcal: null,
-      estimation_method: null,
-      met_value: null,
-      weight_kg: null,
-      calculation_version: null,
+      estimated_energy_kcal: estimate?.energyKcal ?? null,
+      estimation_method: estimate?.method ?? null,
+      met_value: estimate?.met ?? null,
+      weight_kg: estimate?.weightKg ?? null,
+      calculation_version: estimate?.calculationVersion ?? null,
     },
   });
 

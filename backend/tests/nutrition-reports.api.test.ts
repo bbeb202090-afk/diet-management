@@ -76,6 +76,7 @@ type DailyPoint = {
   energyKcalKnown: number | null;
   activitySessions: number;
   activityMinutes: number;
+  activityEnergyKcalKnown: number | null;
 };
 
 type ReportBody = {
@@ -212,10 +213,11 @@ function expectWeekMetrics(metrics: Metrics) {
     photoMealCount: 1,
     manualMealCount: 3,
     // 2026-12-07 三次运动：快走 30 + 步行 20 + 骑行 40 = 90 分钟，运动 1 天
+    // 估算消耗：快走 30 中等 129 + 步行 20 低强度 56 + 骑行 40 中等 272 = 457 kcal
     activitySessions: 3,
     activityMinutes: 90,
     activityDays: 1,
-    activityEnergyKcalKnown: null,
+    activityEnergyKcalKnown: 457,
   });
 }
 
@@ -223,7 +225,7 @@ const expectWeekActivity = {
   activitySessions: 3,
   activityMinutes: 90,
   activityDays: 1,
-  activityEnergyKcalKnown: null,
+  activityEnergyKcalKnown: 457,
 } satisfies ActivityStats;
 
 const expectWeekDiet = {
@@ -433,7 +435,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       "2026-12-13",
     ]);
     // 12-07：苹果 200g(104) + 鸡胸肉 100g(133) + 米饭 100g(116) = 353；
-    // 同日三次运动 30 + 20 + 40 = 90 分钟。
+    // 同日三次运动 30 + 20 + 40 = 90 分钟，估算消耗 129 + 56 + 272 = 457 kcal。
     expect(week.daily[0]).toEqual({
       date: "2026-12-07",
       mealCount: 3,
@@ -443,6 +445,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       energyKcalKnown: 353,
       activitySessions: 3,
       activityMinutes: 90,
+      activityEnergyKcalKnown: 457,
     });
     // 12-10：米饭 150g(174) 可计算 + 神秘汤历史 NULL 明细不可计算。
     expect(week.daily[3]).toEqual({
@@ -454,6 +457,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       energyKcalKnown: 174,
       activitySessions: 0,
       activityMinutes: 0,
+      activityEnergyKcalKnown: null,
     });
     // 无记录的一天：mealCount 为 0，热量保持 null（未知不等于 0）。
     expect(week.daily[1]).toEqual({
@@ -465,6 +469,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       energyKcalKnown: null,
       activitySessions: 0,
       activityMinutes: 0,
+      activityEnergyKcalKnown: null,
     });
 
     const month = await getReport(alice, "month", anchor);
@@ -480,6 +485,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       energyKcalKnown: 116,
       activitySessions: 0,
       activityMinutes: 0,
+      activityEnergyKcalKnown: null,
     });
     // 每日合计与区间合计一致，且 11-30 的餐食不进入 12 月 daily。
     const dailyEnergy = month.daily.reduce(
@@ -491,6 +497,12 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
     expect(
       month.daily.reduce((sum, day) => sum + day.activityMinutes, 0),
     ).toBe(month.activity.activityMinutes);
+    expect(
+      month.daily.reduce(
+        (sum, day) => sum + (day.activityEnergyKcalKnown ?? 0),
+        0,
+      ),
+    ).toBe(month.activity.activityEnergyKcalKnown);
     expect(month.daily.some((day) => day.date === "2026-11-30")).toBe(false);
 
     // 整个区间无记录时仍返回完整日期轴，所有天都是无记录且热量 null。
@@ -503,7 +515,8 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
         (day) =>
           day.mealCount === 0 &&
           day.energyKcalKnown === null &&
-          day.activityMinutes === 0,
+          day.activityMinutes === 0 &&
+          day.activityEnergyKcalKnown === null,
       ),
     ).toBe(true);
   });
@@ -573,7 +586,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       activitySessions: 3,
       activityMinutes: 90,
       activityDays: 1,
-      activityEnergyKcalKnown: null,
+      activityEnergyKcalKnown: 457,
     });
     expect(month.activity).toEqual(expectWeekActivity);
     expect(month.diet.mealCount).toBe(5);
@@ -619,7 +632,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       activitySessions: 3,
       activityMinutes: 90,
       activityDays: 1,
-      activityEnergyKcalKnown: null,
+      activityEnergyKcalKnown: 457,
     });
     expect(year.activity).toEqual(expectWeekActivity);
     expect(year.diet.mealCount).toBe(6);
@@ -708,6 +721,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
     ]);
 
     // 本周内两次运动（10 + 20），边界外两次不计入。
+    // 估算消耗：步行 10 分钟 35 + 快走 20 分钟 86 = 121 kcal。
     expect(week.metrics.activitySessions).toBe(2);
     expect(week.metrics.activityMinutes).toBe(30);
     expect(week.metrics.activityDays).toBe(2);
@@ -715,8 +729,16 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       activitySessions: 2,
       activityMinutes: 30,
       activityDays: 2,
-      activityEnergyKcalKnown: null,
+      activityEnergyKcalKnown: 121,
     });
+    expect(
+      week.daily.find((day) => day.date === "2026-12-07")
+        ?.activityEnergyKcalKnown,
+    ).toBe(35);
+    expect(
+      week.daily.find((day) => day.date === "2026-12-13")
+        ?.activityEnergyKcalKnown,
+    ).toBe(86);
     expect(week.habits.activityDays).toBe(2);
     expect(week.habits.evidence.activityDates).toEqual([
       "2026-12-07",
@@ -786,7 +808,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
         activitySessions: 3,
         activityMinutes: 90,
         activityDays: 1,
-        activityEnergyKcalKnown: null,
+        activityEnergyKcalKnown: 457,
       });
       expect(report.diet).toMatchObject({
         mealCount: 2,
@@ -799,7 +821,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
         activitySessions: 3,
         activityMinutes: 90,
         activityDays: 1,
-        activityEnergyKcalKnown: null,
+        activityEnergyKcalKnown: 457,
       });
       expect(report.habits.activityDays).toBe(1);
       expect(report.habits.evidence.activityDates).toEqual([day]);
@@ -869,7 +891,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
     expect(degraded.narrative.status).toBe("unavailable");
   });
 
-  it("只有运动记录时：联合报告正常生成，饮食统计为 0 且运动分钟数准确", async () => {
+  it("只有运动记录时：联合报告正常生成，饮食统计为 0 且按 MET 估算运动消耗", async () => {
     const client = await newSession();
     await addActivity(client, {
       activityType: "brisk_walking",
@@ -898,7 +920,8 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       activitySessions: 1,
       activityMinutes: 30,
       activityDays: 1,
-      activityEnergyKcalKnown: null,
+      // 快走 4.3 MET × 60kg × 0.5 小时 = 129 kcal
+      activityEnergyKcalKnown: 129,
     });
     expect(report.diet.mealCount).toBe(0);
     expect(report.diet.nutritionCoveragePct).toBeNull();
@@ -906,7 +929,20 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       activitySessions: 1,
       activityMinutes: 30,
       activityDays: 1,
-      activityEnergyKcalKnown: null,
+      activityEnergyKcalKnown: 129,
+    });
+    expect(
+      report.daily.find((day) => day.date === "2026-12-09"),
+    ).toEqual({
+      date: "2026-12-09",
+      mealCount: 0,
+      itemCount: 0,
+      itemsWithKnownEnergy: 0,
+      itemsWithUnknownEnergy: 0,
+      energyKcalKnown: null,
+      activitySessions: 1,
+      activityMinutes: 30,
+      activityEnergyKcalKnown: 129,
     });
     expect(report.habits).toEqual({
       recordedDays: 0,

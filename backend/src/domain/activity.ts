@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { numericToNumber, type NumericLike } from "./meal";
+import { numericToNumber, round2, type NumericLike } from "./meal";
 
 /**
  * Everyday activities supported by the third version. The code is persisted
@@ -40,6 +40,79 @@ export const ACTIVITY_INTENSITY_NAMES: Record<ActivityIntensity, string> = {
 /** Must match the database CHECK on duration_minutes (1..1440) and integer type. */
 export const MIN_ACTIVITY_MINUTES = 1;
 export const MAX_ACTIVITY_MINUTES = 1440;
+
+/**
+ * Deterministic MET-based activity energy estimate (v1). There is no user
+ * weight field yet, so a documented reference weight of 60 kg is used. The
+ * same constants and formula are mirrored in
+ * `frontend/src/utils/activityEnergy.ts` for the old-backend chart fallback;
+ * keep both files in sync.
+ */
+export const ACTIVITY_ENERGY_DEFAULT_WEIGHT_KG = 60;
+export const ACTIVITY_ENERGY_ESTIMATION_METHOD = "met_estimate_v1";
+export const ACTIVITY_ENERGY_CALCULATION_VERSION = "met-v1";
+
+/** Base MET at moderate intensity (unspecified intensity uses the base). */
+const ACTIVITY_BASE_MET: Record<ActivityType, number> = {
+  walking: 3.5,
+  brisk_walking: 4.3,
+  cycling: 6.8,
+  running: 8.3,
+  swimming: 7.0,
+  strength_training: 3.8,
+};
+
+const ACTIVITY_INTENSITY_FACTOR: Record<ActivityIntensity, number> = {
+  light: 0.8,
+  moderate: 1,
+  vigorous: 1.3,
+};
+
+export type ActivityEnergyEstimate = {
+  energyKcal: number;
+  method: string;
+  met: number;
+  weightKg: number;
+  calculationVersion: string;
+};
+
+/**
+ * kcal = MET x weightKg x (durationMinutes / 60), rounded to two decimals.
+ * Returns null only for invalid input; all supported activity types have a
+ * positive MET below the database CHECK limit (0 < met < 30).
+ */
+export function estimateActivityEnergy(
+  activityType: ActivityType,
+  durationMinutes: number,
+  intensity: ActivityIntensity | null = null,
+): ActivityEnergyEstimate | null {
+  if (
+    !Number.isInteger(durationMinutes) ||
+    durationMinutes < MIN_ACTIVITY_MINUTES ||
+    durationMinutes > MAX_ACTIVITY_MINUTES
+  ) {
+    return null;
+  }
+  const baseMet = ACTIVITY_BASE_MET[activityType];
+  if (baseMet === undefined) {
+    return null;
+  }
+  const factor = intensity ? ACTIVITY_INTENSITY_FACTOR[intensity] : 1;
+  const met = round2(baseMet * factor);
+  if (!(met > 0 && met < 30)) {
+    return null;
+  }
+  const energyKcal = round2(
+    met * ACTIVITY_ENERGY_DEFAULT_WEIGHT_KG * (durationMinutes / 60),
+  );
+  return {
+    energyKcal,
+    method: ACTIVITY_ENERGY_ESTIMATION_METHOD,
+    met,
+    weightKg: ACTIVITY_ENERGY_DEFAULT_WEIGHT_KG,
+    calculationVersion: ACTIVITY_ENERGY_CALCULATION_VERSION,
+  };
+}
 
 const ISO_DATETIME_WITH_OFFSET_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -109,7 +182,55 @@ function isActivityIntensity(value: string | null): value is ActivityIntensity {
   );
 }
 
+export type StoredActivityEnergy = {
+  activity_code: string | null;
+  duration_minutes: number;
+  intensity: string | null;
+  estimated_energy_kcal: NumericLike;
+  estimation_method: string | null;
+};
+
+export type ResolvedActivityEnergy = {
+  estimatedEnergyKcal: number | null;
+  estimationMethod: string | null;
+};
+
+/**
+ * Resolves the stored activity energy. Rows written before the MET estimate
+ * existed have NULL energy; they are deterministically estimated on read from
+ * the saved activity type, duration and intensity so history also contributes
+ * to the report. Rows with an unknown/legacy activity code stay unknown (null,
+ * never 0). Stored non-null values always win.
+ */
+export function resolveActivityEnergy(
+  activity: StoredActivityEnergy,
+): ResolvedActivityEnergy {
+  const stored = numericToNumber(activity.estimated_energy_kcal);
+  if (stored !== null) {
+    return {
+      estimatedEnergyKcal: stored,
+      estimationMethod: activity.estimation_method,
+    };
+  }
+  if (!isActivityType(activity.activity_code)) {
+    return { estimatedEnergyKcal: null, estimationMethod: null };
+  }
+  const estimate = estimateActivityEnergy(
+    activity.activity_code,
+    activity.duration_minutes,
+    isActivityIntensity(activity.intensity) ? activity.intensity : null,
+  );
+  if (!estimate) {
+    return { estimatedEnergyKcal: null, estimationMethod: null };
+  }
+  return {
+    estimatedEnergyKcal: estimate.energyKcal,
+    estimationMethod: estimate.method,
+  };
+}
+
 export function toActivityDto(activity: ActivityRecord): ActivityDto {
+  const energy = resolveActivityEnergy(activity);
   return {
     id: activity.id,
     activityType: isActivityType(activity.activity_code)
@@ -121,9 +242,8 @@ export function toActivityDto(activity: ActivityRecord): ActivityDto {
     intensity: isActivityIntensity(activity.intensity)
       ? activity.intensity
       : null,
-    // Unknown energy is stored as NULL together with NULL estimation_method.
-    estimatedEnergyKcal: numericToNumber(activity.estimated_energy_kcal),
-    estimationMethod: activity.estimation_method,
+    estimatedEnergyKcal: energy.estimatedEnergyKcal,
+    estimationMethod: energy.estimationMethod,
     createdAt: activity.created_at.toISOString(),
   };
 }

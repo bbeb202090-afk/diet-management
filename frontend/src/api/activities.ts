@@ -26,7 +26,12 @@ export type Activity = {
   startedAt: string;
   durationMinutes: number;
   intensity: ActivityIntensity | null;
-  /** NULL when there is no reliable estimation basis; the UI must not guess. */
+  /**
+   * MET-based estimate (default reference weight 60 kg), persisted by current
+   * backends. Older backends returned NULL for every row; `utils/activityEnergy`
+   * falls back to the same documented formula for known activity types and
+   * keeps unknown/legacy types NULL (never 0).
+   */
   estimatedEnergyKcal: number | null;
   estimationMethod: string | null;
   createdAt: string;

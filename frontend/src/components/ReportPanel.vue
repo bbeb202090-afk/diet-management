@@ -40,9 +40,15 @@ const hasActivity = computed(
   () => (report.value?.activity.activitySessions ?? 0) > 0,
 );
 
-function formatKcal(value: number | null): string {
-  return value === null ? "未知" : `${formatNumber(value)} 千卡`;
+function formatKcal(value: number | null | undefined): string {
+  return value === null || value === undefined
+    ? "未知"
+    : `${formatNumber(value)} 千卡`;
 }
+
+const activityEnergy = computed<number | null>(
+  () => report.value?.activity.activityEnergyKcalKnown ?? null,
+);
 
 function selectPeriod(next: TogglePeriod): void {
   if (next !== props.period) {
@@ -133,11 +139,12 @@ watch(
                 {{ report.activity.activityDays }} 个运动日
               </p>
               <p class="report-stat-foot">
-                消耗：{{
-                  report.activity.activityEnergyKcalKnown === null
-                    ? "未知（未按 0 计）"
-                    : formatKcal(report.activity.activityEnergyKcalKnown)
-                }}
+                <template v-if="activityEnergy === null">
+                  消耗：未知（未按 0 计）
+                </template>
+                <template v-else>
+                  估算消耗：{{ formatKcal(activityEnergy) }}（按 MET，仅供参考）
+                </template>
               </p>
             </template>
             <template v-else>

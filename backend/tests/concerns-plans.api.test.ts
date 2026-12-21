@@ -1144,7 +1144,8 @@ describe("第四版：我的困扰与行动计划 HTTP 接口", () => {
           activitySessions: 2,
           activityMinutes: 40,
           activityDays: 2,
-          activityEnergyKcalKnown: null,
+          // 快走 25 分钟中等强度 107.5 + 步行 15 分钟中等强度 52.5 = 160 kcal
+          activityEnergyKcalKnown: 160,
         },
       };
 

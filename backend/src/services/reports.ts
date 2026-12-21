@@ -17,6 +17,7 @@ import {
   type ReportRange,
   type ReportResponse,
 } from "../domain/report";
+import { resolveActivityEnergy } from "../domain/activity";
 import { numericToNumber, round2, type MealType } from "../domain/meal";
 import { getLocalDayRange } from "../domain/time";
 import { ApiError } from "../http/errors";
@@ -142,6 +143,8 @@ type DailyAccumulator = {
   energySum: number;
   activitySessions: number;
   activityMinutes: number;
+  activityEnergySum: number;
+  activityEnergyKnownCount: number;
 };
 
 function buildDietStats(metrics: ReportMetrics): ReportDietStats {
@@ -214,7 +217,10 @@ export async function computeReportAggregation(
       select: {
         started_at: true,
         duration_minutes: true,
+        intensity: true,
+        activity_code: true,
         estimated_energy_kcal: true,
+        estimation_method: true,
       },
     }),
   ]);
@@ -258,6 +264,8 @@ export async function computeReportAggregation(
         energySum: 0,
         activitySessions: 0,
         activityMinutes: 0,
+        activityEnergySum: 0,
+        activityEnergyKnownCount: 0,
       });
     }
   }
@@ -364,18 +372,24 @@ export async function computeReportAggregation(
     const localDate = DateTime.fromJSDate(activity.started_at, {
       zone: range.timeZone,
     }).toISODate();
+    const day = localDate ? dailyMap.get(localDate) : undefined;
     if (localDate) {
       activityDates.add(localDate);
-      const day = dailyMap.get(localDate);
-      if (day) {
-        day.activitySessions += 1;
-        day.activityMinutes += activity.duration_minutes;
-      }
     }
-    const energy = numericToNumber(activity.estimated_energy_kcal);
+    if (day) {
+      day.activitySessions += 1;
+      day.activityMinutes += activity.duration_minutes;
+    }
+    // Stored MET estimates win; legacy NULL rows with a known activity type
+    // are estimated deterministically on read. Unknown types stay null.
+    const energy = resolveActivityEnergy(activity).estimatedEnergyKcal;
     if (energy !== null) {
       activityEnergyKnownCount += 1;
       activityEnergySum += energy;
+      if (day) {
+        day.activityEnergyKnownCount += 1;
+        day.activityEnergySum += energy;
+      }
     }
   }
 
@@ -428,6 +442,10 @@ export async function computeReportAggregation(
         day.itemsWithKnownEnergy > 0 ? round2(day.energySum) : null,
       activitySessions: day.activitySessions,
       activityMinutes: day.activityMinutes,
+      activityEnergyKcalKnown:
+        day.activityEnergyKnownCount > 0
+          ? round2(day.activityEnergySum)
+          : null,
     }),
   );
 

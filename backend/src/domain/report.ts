@@ -30,7 +30,8 @@ export const REPORT_DEFINITIONS: Record<string, string> = {
   activitySessions: "区间内的运动次数",
   activityMinutes: "区间内运动的累计分钟数",
   activityDays: "有至少一次运动的不同本地日期数",
-  activityEnergyKcalKnown: "仅已知运动消耗估算的合计",
+  activityEnergyKcalKnown:
+    "按活动类型、强度与时长用 MET 估算的运动消耗合计（默认按 60kg 体重，仅作参考）",
 };
 
 export type ReportMetrics = {
@@ -89,6 +90,8 @@ export type ReportActivityStats = {
  * still present so charts can align every day on the same x axis; a day with
  * meals whose items all lack energy keeps `energyKcalKnown = null` (unknown,
  * never 0) and is distinguished from a day with no meals by `mealCount`.
+ * `activityEnergyKcalKnown` follows the same rule: null when there is no
+ * activity or when all sessions have an unknown activity type, never 0.
  */
 export type ReportDailyPoint = {
   date: string;
@@ -99,6 +102,7 @@ export type ReportDailyPoint = {
   energyKcalKnown: number | null;
   activitySessions: number;
   activityMinutes: number;
+  activityEnergyKcalKnown: number | null;
 };
 
 export type ReportHabits = {

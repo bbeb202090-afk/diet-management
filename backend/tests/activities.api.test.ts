@@ -1,3 +1,4 @@
+import { Client } from "pg";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
@@ -5,7 +6,20 @@ import { describe, expect, it } from "vitest";
 // and the real PostgreSQL test database. Every request goes through the real
 // anonymous-session cookie and Prisma/PostgreSQL stack.
 const base = process.env.TEST_API_BASE ?? "http://127.0.0.1:3001";
+const databaseUrl =
+  process.env.TEST_DATABASE_URL ??
+  "postgresql://postgres@127.0.0.1:55432/diet_test";
 const date = "2026-12-20";
+
+async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
+  const db = new Client({ connectionString: databaseUrl });
+  await db.connect();
+  try {
+    return await work(db);
+  } finally {
+    await db.end();
+  }
+}
 
 type ApiClient = ReturnType<typeof request.agent>;
 
@@ -49,7 +63,7 @@ async function listActivities(
 }
 
 describe("运动记录 HTTP 接口", () => {
-  it("保存快走 30 分钟后可按日期查回，运动消耗保持未知 NULL", async () => {
+  it("保存快走 30 分钟后可按日期查回，运动消耗按 MET 估算并持久化", async () => {
     const client = await newSession();
 
     const created = await client
@@ -64,8 +78,9 @@ describe("运动记录 HTTP 接口", () => {
       startedAt: "2026-12-20T00:00:00.000Z",
       durationMinutes: 30,
       intensity: "moderate",
-      estimatedEnergyKcal: null,
-      estimationMethod: null,
+      // 快走 4.3 MET × 默认体重 60kg × 0.5 小时 = 129 kcal。
+      estimatedEnergyKcal: 129,
+      estimationMethod: "met_estimate_v1",
     });
     expect(typeof created.body.id).toBe("string");
     expect(Number.isNaN(Date.parse(created.body.createdAt))).toBe(false);
@@ -77,12 +92,30 @@ describe("运动记录 HTTP 接口", () => {
     expect(await listActivities(client, "2026-12-21")).toEqual([]);
   });
 
-  it("强度可省略且仍保存成功；活动类型包含步行、快走、骑行等日常选项", async () => {
+  it("强度可省略且仍保存成功；省略强度按基础 MET 估算消耗", async () => {
     const client = await newSession();
     const samples = [
-      { activityType: "walking", activityName: "步行", minutes: 15 },
-      { activityType: "brisk_walking", activityName: "快走", minutes: 25 },
-      { activityType: "cycling", activityName: "骑行", minutes: 40 },
+      {
+        activityType: "walking",
+        activityName: "步行",
+        minutes: 15,
+        // 3.5 × 60 × 0.25 = 52.5
+        energyKcal: 52.5,
+      },
+      {
+        activityType: "brisk_walking",
+        activityName: "快走",
+        minutes: 25,
+        // 4.3 × 60 × (25 / 60) = 107.5
+        energyKcal: 107.5,
+      },
+      {
+        activityType: "cycling",
+        activityName: "骑行",
+        minutes: 40,
+        // 6.8 × 60 × (40 / 60) = 272
+        energyKcal: 272,
+      },
     ];
 
     for (const [index, sample] of samples.entries()) {
@@ -99,8 +132,8 @@ describe("运动记录 HTTP 接口", () => {
         activityName: sample.activityName,
         durationMinutes: sample.minutes,
         intensity: null,
-        estimatedEnergyKcal: null,
-        estimationMethod: null,
+        estimatedEnergyKcal: sample.energyKcal,
+        estimationMethod: "met_estimate_v1",
       });
     }
 
@@ -111,9 +144,152 @@ describe("运动记录 HTTP 接口", () => {
       "快走",
       "骑行",
     ]);
-    expect(listed.every((activity) => activity.estimatedEnergyKcal === null)).toBe(
-      true,
+    expect(listed.map((activity) => activity.estimatedEnergyKcal)).toEqual([
+      52.5,
+      107.5,
+      272,
+    ]);
+    expect(
+      listed.every((activity) => activity.estimationMethod === "met_estimate_v1"),
+    ).toBe(true);
+  });
+
+  it("同一项目相同时长下，强度越高估算消耗越大", async () => {
+    const client = await newSession();
+    const expected = [
+      { intensity: "light", energyKcal: 84 },
+      { intensity: "moderate", energyKcal: 105 },
+      { intensity: "vigorous", energyKcal: 136.5 },
+    ];
+
+    const hours = ["08", "09", "10"];
+    for (const [index, sample] of expected.entries()) {
+      const res = await client
+        .post("/api/activities")
+        .send(
+          activityPayload({
+            activityType: "walking",
+            startedAt: `2026-12-20T${hours[index]}:00:00+08:00`,
+            durationMinutes: 30,
+            intensity: sample.intensity,
+          }),
+        )
+        .expect(201);
+      expect(res.body).toMatchObject({
+        activityType: "walking",
+        activityName: "步行",
+        durationMinutes: 30,
+        intensity: sample.intensity,
+        estimatedEnergyKcal: sample.energyKcal,
+        estimationMethod: "met_estimate_v1",
+      });
+    }
+
+    const listed = await listActivities(client);
+    expect(listed.map((activity) => activity.estimatedEnergyKcal)).toEqual([
+      84,
+      105,
+      136.5,
+    ]);
+  });
+
+  it("历史 NULL 消耗记录读取时按同一 MET 公式解析，未知活动类型仍保持 NULL", async () => {
+    const client = await newSession();
+    const cycling = await client
+      .post("/api/activities")
+      .send(
+        activityPayload({
+          activityType: "cycling",
+          startedAt: "2026-12-20T09:00:00+08:00",
+          durationMinutes: 40,
+          intensity: "moderate",
+        }),
+      )
+      .expect(201);
+    const walking = await client
+      .post("/api/activities")
+      .send(
+        activityPayload({
+          activityType: "walking",
+          startedAt: "2026-12-20T10:00:00+08:00",
+          durationMinutes: 30,
+        }),
+      )
+      .expect(201);
+    const legacyUnknown = await client
+      .post("/api/activities")
+      .send(
+        activityPayload({
+          activityType: "running",
+          startedAt: "2026-12-20T11:00:00+08:00",
+          durationMinutes: 20,
+        }),
+      )
+      .expect(201);
+
+    // Simulate rows written by older backends: energy columns all NULL together
+    // (database CHECK), and one row with an activity code no longer supported.
+    await withDb(async (db) => {
+      await db.query(
+        `UPDATE diet.activity_logs
+            SET estimated_energy_kcal = NULL,
+                estimation_method = NULL,
+                met_value = NULL,
+                weight_kg = NULL,
+                calculation_version = NULL
+          WHERE id = ANY($1::uuid[])`,
+        [[cycling.body.id, walking.body.id, legacyUnknown.body.id]],
+      );
+      await db.query(
+        `UPDATE diet.activity_logs
+            SET activity_code = 'legacy_unknown', activity_name = '旧版运动'
+          WHERE id = $1`,
+        [legacyUnknown.body.id],
+      );
+    });
+
+    const listed = await listActivities(client);
+    expect(listed.map((activity) => activity.id)).toEqual([
+      cycling.body.id,
+      walking.body.id,
+      legacyUnknown.body.id,
+    ]);
+    // 骑行 6.8 × 60 × (40/60) = 272；步行 3.5 × 60 × 0.5 = 105；未知类型 NULL。
+    expect(listed.map((activity) => activity.estimatedEnergyKcal)).toEqual([
+      272, 105, null,
+    ]);
+    expect(listed.map((activity) => activity.estimationMethod)).toEqual([
+      "met_estimate_v1",
+      "met_estimate_v1",
+      null,
+    ]);
+    expect(listed[2]).toMatchObject({
+      activityType: null,
+      activityName: "旧版运动",
+      estimatedEnergyKcal: null,
+      estimationMethod: null,
+    });
+
+    // The report resolves the same legacy rows, leaving the unknown one out of
+    // the known sum instead of counting it as 0 kcal.
+    const report = await client
+      .get("/api/reports")
+      .query({ period: "week", anchor: date })
+      .expect(200);
+    expect(report.body.activity).toEqual({
+      activitySessions: 3,
+      activityMinutes: 90,
+      activityDays: 1,
+      activityEnergyKcalKnown: 377,
+    });
+    const day = report.body.daily.find(
+      (point: { date: string }) => point.date === date,
     );
+    expect(day).toMatchObject({
+      activitySessions: 3,
+      activityMinutes: 90,
+      activityEnergyKcalKnown: 377,
+    });
   });
 
   it("时长非法时返回 durationMinutes 字段错误，且不会写入记录", async () => {

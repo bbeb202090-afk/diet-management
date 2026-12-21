@@ -4,7 +4,13 @@ import { RouterLink } from "vue-router";
 import MealCard from "../components/MealCard.vue";
 import { getActivities, type Activity } from "../api/activities";
 import { getMeals, type Meal } from "../api/meals";
-import { formatDayLabel, relativeDayLabel, todayString } from "../utils/date";
+import { activityEnergyKcal, round2 } from "../utils/activityEnergy";
+import {
+  formatDayLabel,
+  formatNumber,
+  relativeDayLabel,
+  todayString,
+} from "../utils/date";
 
 type Footnote = {
   lead: string;
@@ -46,8 +52,15 @@ const summary = computed(() => {
   }
 
   let activityMinutes = 0;
+  let activityEnergySum = 0;
+  let activityEnergyKnown = 0;
   for (const activity of activities.value) {
     activityMinutes += activity.durationMinutes;
+    const kcal = activityEnergyKcal(activity);
+    if (kcal !== null) {
+      activityEnergySum += kcal;
+      activityEnergyKnown += 1;
+    }
   }
 
   return {
@@ -58,6 +71,8 @@ const summary = computed(() => {
     unknown,
     activityMinutes,
     activitySessions: activities.value.length,
+    activityEnergyKcal:
+      activityEnergyKnown > 0 ? round2(activityEnergySum) : null,
   };
 });
 
@@ -159,7 +174,7 @@ onMounted(() => {
           }}</span>
         </h2>
         <p class="muted">
-          按你的本地时区统计今日已记录的餐食与运动；没有营养数据的食物由文本 Agent 估算，历史遗留的未知明细保持未知、不按 0 估算。
+          按你的本地时区统计今日已记录的餐食与运动；没有营养数据的食物由文本 Agent 估算，历史遗留的未知明细保持未知、不按 0 估算；运动消耗按 MET 与默认体重 60kg 估算，仅作参考。
         </p>
       </div>
     </header>
@@ -203,7 +218,10 @@ onMounted(() => {
           </div>
           <p class="stat-foot">
             <strong>{{ summary.activitySessions }} 次运动</strong>
-            <span>消耗未知也可记录</span>
+            <span v-if="summary.activityEnergyKcal !== null">
+              估算消耗约 {{ formatNumber(summary.activityEnergyKcal) }} 千卡（MET，仅参考）
+            </span>
+            <span v-else>消耗按 MET 估算（默认 60kg）</span>
           </p>
         </article>
 

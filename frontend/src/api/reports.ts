@@ -45,7 +45,9 @@ export type ReportNarrative = {
 /**
  * One local calendar day inside the report range. `energyKcalKnown` is null
  * when no item has usable energy (unknown, never 0); a day with no meals is
- * distinguished by `mealCount === 0`.
+ * distinguished by `mealCount === 0`. `activityEnergyKcalKnown` follows the
+ * same rule for estimated activity energy; it is optional because v7 backends
+ * omitted it and the charts backfill it from `/api/activities`.
  */
 export type ReportDailyPoint = {
   date: string;
@@ -56,6 +58,7 @@ export type ReportDailyPoint = {
   energyKcalKnown: number | null;
   activitySessions: number;
   activityMinutes: number;
+  activityEnergyKcalKnown?: number | null;
 };
 
 export type ReportResponse = {

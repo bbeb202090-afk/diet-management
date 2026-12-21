@@ -42,15 +42,17 @@ test("记录快走 30 分钟，保存并刷新后当天仍能看到", async ({ p
   await form.getByRole("button", { name: "保存运动" }).click();
   expect((await saved).status()).toBe(201);
 
-  // 抽屉保存后关闭，当天概览首卡优先展示运动总分钟数；没有热量数据也能记运动。
+  // 抽屉保存后关闭，当天概览首卡展示运动总分钟数，并给出 MET 估算消耗合计。
+  // 快走 4.3 MET × 默认体重 60kg × 0.5 小时 = 129 kcal（表单未指定强度，按基础 MET）。
   await expect(dialog).toBeHidden();
   await expect(page.locator(".toast")).toContainText("这次运动已保存");
   const overview = page.locator(".stat-card--activity");
   await expect(overview.locator(".stat-value")).toContainText("30");
   await expect(overview).toContainText("分钟");
   await expect(overview).toContainText("1 次运动");
+  await expect(overview).toContainText("估算消耗约 129 千卡（MET，仅参考）");
 
-  // 保存后当天运动列表立即出现这条记录，热量保持未知。
+  // 保存后当天运动列表立即出现这条记录，展示估算消耗并注明是估算值。
   const activityCard = page
     .locator("article.activity-card")
     .filter({ hasText: "快走" });
@@ -59,22 +61,36 @@ test("记录快走 30 分钟，保存并刷新后当天仍能看到", async ({ p
     "30 分钟",
   );
   await expect(
-    activityCard.getByText("消耗未知", { exact: true }),
+    activityCard.getByText("约 129 千卡（估算）", { exact: true }),
   ).toBeVisible();
 
-  // 只有运动、没有饮食时，联合报告仍分别给出运动统计和“暂无饮食记录”。
+  // 只有运动、没有饮食时，联合报告仍分别给出运动统计和“暂无饮食记录”；
+  // 运动统计卡与运动消耗图都按 MET 估算展示 129 kcal。
   await sideNav.getByRole("link", { name: /报告/ }).click();
   await expect(page).toHaveURL(/\/reports$/);
-  await expect(report.locator(".report-stat--activity")).toContainText("1 次");
-  await expect(report.locator(".report-stat--activity")).toContainText(
-    "30 分钟",
+  const activityStat = report.locator(".report-stat--activity");
+  await expect(activityStat).toContainText("1 次");
+  await expect(activityStat).toContainText("30 分钟");
+  await expect(activityStat).toContainText(
+    "估算消耗：129 千卡（按 MET，仅供参考）",
   );
   await expect(report).toContainText("暂无饮食记录");
+  const activityChart = report.locator('[data-chart="activity"]');
+  await expect(activityChart.locator("canvas")).toBeVisible();
+  const activityFooter = activityChart.locator(".daily-chart-footer");
+  await expect(activityFooter).toContainText("消耗约 129 kcal");
+  await expect(activityFooter).toContainText("运动 30 分钟 · 1 次运动");
+  await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
+    "已估算",
+  );
 
   // 刷新报告页（同一匿名会话 cookie），报告和查询参数保持不变。
   await page.reload();
   await expect(report.locator(".report-stat--activity")).toContainText(
     "30 分钟",
+  );
+  await expect(report.locator(".report-stat--activity")).toContainText(
+    "估算消耗：129 千卡（按 MET，仅供参考）",
   );
 
   // 回到运动记录页，记录仍在当天列表和概览里。

@@ -53,7 +53,13 @@ const props = defineProps<{
 // same `points` date axis this is what keeps the two charts day-aligned.
 const GRID = { left: 46, right: 12, top: 22, bottom: 42 } as const;
 
-type SummaryState = "empty" | "unknown" | "known" | "activity" | "activity-empty";
+type SummaryState =
+  | "empty"
+  | "unknown"
+  | "known"
+  | "activity"
+  | "activity-empty"
+  | "activity-unknown";
 
 type DaySummary = {
   state: SummaryState;
@@ -105,12 +111,22 @@ function summarizeActivity(point: ReportDailyPoint): DaySummary {
       badge: "无记录",
     };
   }
+  const energy = point.activityEnergyKcalKnown ?? null;
+  if (energy === null) {
+    return {
+      state: "activity-unknown",
+      main: "消耗未知",
+      sub: `运动 ${formatNumber(point.activityMinutes)} 分钟 · ${point.activitySessions} 次运动（未估算消耗，未按 0 计）`,
+      extra: "",
+      badge: "消耗未知",
+    };
+  }
   return {
     state: "activity",
-    main: `运动 ${formatNumber(point.activityMinutes)} 分钟`,
-    sub: `${point.activitySessions} 次运动`,
-    extra: "",
-    badge: "已记录",
+    main: `消耗约 ${formatNumber(energy)} kcal`,
+    sub: `运动 ${formatNumber(point.activityMinutes)} 分钟 · ${point.activitySessions} 次运动`,
+    extra: "按 MET 与默认体重 60kg 估算，仅供参考",
+    badge: "已估算",
   };
 }
 
@@ -168,9 +184,9 @@ const hasAnyData = computed(() =>
 );
 
 const title = computed(() =>
-  props.kind === "diet" ? "每日已知摄入热量" : "每日运动时长",
+  props.kind === "diet" ? "每日已知摄入热量" : "每日运动消耗热量",
 );
-const unit = computed(() => (props.kind === "diet" ? "kcal" : "分钟"));
+const unit = "kcal";
 const chartHint = "按本地日汇总 · 点击或点按某天查看详情";
 
 const emptyCtaTo = computed(() =>
@@ -247,53 +263,71 @@ function shortDateLabel(value: string): string {
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
+/**
+ * Dashed "未知" frame used when a day has records but no computable value:
+ * never drawn as a zero-height bar.
+ */
+function unknownMarker(
+  api: Parameters<CustomSeriesRenderItem>[1],
+  date: string,
+  band: number,
+) {
+  const x = api.coord([date, 0])[0];
+  const bottom = api.coord([date, 0])[1];
+  const width = Math.min(28, Math.max(14, band * 0.58));
+  const height = Math.min(34, Math.max(24, bottom - GRID.top - 8));
+  const y = bottom - height - 3;
+  return {
+    type: "group" as const,
+    children: [
+      {
+        type: "rect" as const,
+        shape: { x: x - width / 2, y, width, height, r: 6 },
+        style: {
+          fill: "rgba(232, 155, 70, 0.10)",
+          stroke: "#d29a57",
+          lineWidth: 1.3,
+          lineDash: [4, 3],
+        },
+      },
+      {
+        type: "text" as const,
+        style: {
+          x,
+          y: y + height / 2,
+          text: "未知",
+          fill: "#8a5a13",
+          fontSize: band < 20 ? 9.5 : 11,
+          fontWeight: 600,
+          align: "center" as const,
+          verticalAlign: "middle" as const,
+        },
+      },
+    ],
+  };
+}
+
+function bandWidth(
+  api: Parameters<CustomSeriesRenderItem>[1],
+): number {
+  const size = api.size?.([1, 0]);
+  const band = Array.isArray(size) ? (size[0] ?? 0) : (size ?? 0);
+  return Number.isFinite(band) && band > 0 ? band : 0;
+}
+
 const renderDietMarker: CustomSeriesRenderItem = (params, api) => {
   const point = props.points[params.dataIndex];
   if (!point) {
     return null;
   }
-  const size = api.size?.([1, 0]);
-  const band = Array.isArray(size) ? (size[0] ?? 0) : (size ?? 0);
-  if (!Number.isFinite(band) || band <= 0) {
+  const band = bandWidth(api);
+  if (band <= 0) {
     return null;
   }
 
   // A day with meals but no computable energy: dashed frame + "未知" label.
-  // Never drawn as a zero-height bar.
   if (point.mealCount > 0 && point.energyKcalKnown === null) {
-    const x = api.coord([point.date, 0])[0];
-    const bottom = api.coord([point.date, 0])[1];
-    const width = Math.min(28, Math.max(14, band * 0.58));
-    const height = Math.min(34, Math.max(24, bottom - GRID.top - 8));
-    const y = bottom - height - 3;
-    return {
-      type: "group",
-      children: [
-        {
-          type: "rect",
-          shape: { x: x - width / 2, y, width, height, r: 6 },
-          style: {
-            fill: "rgba(232, 155, 70, 0.10)",
-            stroke: "#d29a57",
-            lineWidth: 1.3,
-            lineDash: [4, 3],
-          },
-        },
-        {
-          type: "text",
-          style: {
-            x,
-            y: y + height / 2,
-            text: "未知",
-            fill: "#8a5a13",
-            fontSize: band < 20 ? 9.5 : 11,
-            fontWeight: 600,
-            align: "center",
-            verticalAlign: "middle",
-          },
-        },
-      ],
-    };
+    return unknownMarker(api, point.date, band);
   }
 
   // Known energy but some items lack values: amber dot above the bar top.
@@ -317,6 +351,24 @@ const renderDietMarker: CustomSeriesRenderItem = (params, api) => {
   return null;
 };
 
+const renderActivityMarker: CustomSeriesRenderItem = (params, api) => {
+  const point = props.points[params.dataIndex];
+  if (!point) {
+    return null;
+  }
+  const hasSession = point.activitySessions > 0 || point.activityMinutes > 0;
+  if (!hasSession || (point.activityEnergyKcalKnown ?? null) !== null) {
+    return null;
+  }
+  const band = bandWidth(api);
+  if (band <= 0) {
+    return null;
+  }
+  // A day with activity whose energy could not be estimated (e.g. an unknown
+  // legacy activity type): dashed frame + "未知" label, never a zero bar.
+  return unknownMarker(api, point.date, band);
+};
+
 const dates = computed(() => props.points.map((point) => point.date));
 
 const option = computed<ECOption>(() => {
@@ -325,10 +377,12 @@ const option = computed<ECOption>(() => {
   const selectedOutline = isDiet ? "#1f5f44" : "#1f6f63";
 
   const barData = props.points.map((point, index) => {
+    const hasActivity =
+      point.activitySessions > 0 || point.activityMinutes > 0;
     const value = isDiet
       ? point.energyKcalKnown
-      : point.activityMinutes > 0
-        ? point.activityMinutes
+      : hasActivity
+        ? (point.activityEnergyKcalKnown ?? null)
         : null;
     if (value === null) {
       return null;
@@ -355,7 +409,7 @@ const option = computed<ECOption>(() => {
   const series: Array<BarSeriesOption | CustomSeriesOption> = [
     {
       id: isDiet ? "daily-diet" : "daily-activity",
-      name: isDiet ? "已知热量" : "运动时长",
+      name: isDiet ? "已知热量" : "估算消耗",
       type: "bar",
       data: barData,
       barMaxWidth: 26,
@@ -385,6 +439,21 @@ const option = computed<ECOption>(() => {
       ]),
       renderItem: renderDietMarker,
     });
+  } else {
+    series.push({
+      id: "daily-activity-markers",
+      name: "消耗未知",
+      type: "custom",
+      silent: true,
+      z: 6,
+      animation: false,
+      encode: { x: 0, y: 1 },
+      data: props.points.map((point) => [
+        point.date,
+        point.activityEnergyKcalKnown ?? 0,
+      ]),
+      renderItem: renderActivityMarker,
+    });
   }
 
   return {
@@ -396,7 +465,7 @@ const option = computed<ECOption>(() => {
       label: {
         description: isDiet
           ? "每日已知摄入热量柱状图：空白日期无记录，虚线框表示热量未知，琥珀色圆点表示含未知明细。"
-          : "每日运动时长柱状图：空白日期没有运动记录。",
+          : "每日运动消耗热量柱状图：空白日期没有运动记录，虚线框表示消耗未知（无法按 MET 估算）。",
       },
     },
     grid: { ...GRID, containLabel: false },
@@ -421,7 +490,7 @@ const option = computed<ECOption>(() => {
     yAxis: {
       type: "value",
       min: 0,
-      minInterval: isDiet ? 0 : 1,
+      minInterval: 0,
       splitNumber: 3,
       axisLine: { show: false },
       axisTick: { show: false },
@@ -567,7 +636,11 @@ function handleZrClick(event: { offsetX?: number; offsetY?: number }): void {
               class="legend-swatch legend-swatch--activity"
               aria-hidden="true"
             />
-            运动时长
+            估算消耗
+          </li>
+          <li>
+            <span class="legend-unknown" aria-hidden="true" />
+            消耗未知
           </li>
           <li>
             <span class="legend-swatch legend-swatch--empty" aria-hidden="true" />

@@ -124,10 +124,12 @@ async function tapDay(
 }
 
 /**
- * Mock weekly report that covers every completeness state the diet chart must
- * tell apart: complete, partial (known + unknown item), all-unknown, and no
- * meals at all. Real API writes always produce known nutrition, so these
- * legacy-data states are only reachable through a mocked payload here.
+ * Mock weekly report that covers every completeness state the charts must tell
+ * apart: complete, partial (known + unknown item), all-unknown, and no meals at
+ * all for diet; estimated kcal, unknown energy (legacy activity type) and no
+ * sessions for activity. Real API writes always produce known nutrition and a
+ * known activity type, so these legacy-data states are only reachable through
+ * a mocked payload here.
  */
 function buildMockWeekReport() {
   const daily = [
@@ -140,6 +142,7 @@ function buildMockWeekReport() {
       energyKcalKnown: 353,
       activitySessions: 3,
       activityMinutes: 90,
+      activityEnergyKcalKnown: 457,
     },
     {
       date: "2026-12-08",
@@ -150,6 +153,7 @@ function buildMockWeekReport() {
       energyKcalKnown: null,
       activitySessions: 0,
       activityMinutes: 0,
+      activityEnergyKcalKnown: null,
     },
     {
       date: "2026-12-09",
@@ -160,6 +164,7 @@ function buildMockWeekReport() {
       energyKcalKnown: 139,
       activitySessions: 1,
       activityMinutes: 35,
+      activityEnergyKcalKnown: 238,
     },
     {
       date: "2026-12-10",
@@ -170,6 +175,7 @@ function buildMockWeekReport() {
       energyKcalKnown: null,
       activitySessions: 0,
       activityMinutes: 0,
+      activityEnergyKcalKnown: null,
     },
     {
       date: "2026-12-11",
@@ -178,8 +184,10 @@ function buildMockWeekReport() {
       itemsWithKnownEnergy: 2,
       itemsWithUnknownEnergy: 0,
       energyKcalKnown: 420,
+      // Has sessions, but the activity type cannot be estimated: unknown, not 0.
       activitySessions: 2,
       activityMinutes: 45,
+      activityEnergyKcalKnown: null,
     },
     {
       date: "2026-12-12",
@@ -190,6 +198,7 @@ function buildMockWeekReport() {
       energyKcalKnown: null,
       activitySessions: 0,
       activityMinutes: 0,
+      activityEnergyKcalKnown: null,
     },
     {
       date: "2026-12-13",
@@ -200,6 +209,7 @@ function buildMockWeekReport() {
       energyKcalKnown: null,
       activitySessions: 0,
       activityMinutes: 0,
+      activityEnergyKcalKnown: null,
     },
   ];
 
@@ -233,7 +243,8 @@ function buildMockWeekReport() {
       activitySessions: 6,
       activityMinutes: 170,
       activityDays: 3,
-      activityEnergyKcalKnown: null,
+      // 12-07 457 + 12-09 238; 12-11 的两条运动类型未知，不计入也不按 0 计。
+      activityEnergyKcalKnown: 695,
     },
     habits: {
       recordedDays: 4,
@@ -263,7 +274,8 @@ test("真实报告数据：周/月两根日期对齐的柱状图可点选某天�
   await startSession(request);
   const foodId = await foodFinder(request);
 
-  // 12-08：午餐 米饭 150g(174) + 苹果 200g(104) = 278 kcal；骑行 40 分钟。
+  // 12-08：午餐 米饭 150g(174) + 苹果 200g(104) = 278 kcal；骑行 40 分钟（未指定强度，
+  // 6.8 MET × 60kg × 40/60h = 272 kcal）。
   await addMeal(request, {
     mealType: "lunch",
     eatenAt: "2026-12-08T12:10:00+08:00",
@@ -279,7 +291,7 @@ test("真实报告数据：周/月两根日期对齐的柱状图可点选某天�
   });
 
   // 12-09（锚点）：早餐 牛奶 250g(135) + 香蕉 120g(111.6)，午餐 米饭 200g(232)
-  // + 鸡胸肉 100g(133) = 611.6 kcal、4 条明细全部可计算；步行 30 分钟。
+  // + 鸡胸肉 100g(133) = 611.6 kcal、4 条明细全部可计算；步行 30 分钟（3.5 MET × 60kg × 0.5h = 105 kcal）。
   await addMeal(request, {
     mealType: "breakfast",
     eatenAt: "2026-12-09T08:10:00+08:00",
@@ -302,7 +314,7 @@ test("真实报告数据：周/月两根日期对齐的柱状图可点选某天�
     durationMinutes: 30,
   });
 
-  // 12-10：晚餐 番茄炒蛋 100g(85)；步行 20 分钟。
+  // 12-10：晚餐 番茄炒蛋 100g(85)；步行 20 分钟（3.5 MET × 60kg × 20/60h = 70 kcal）。
   await addMeal(request, {
     mealType: "dinner",
     eatenAt: "2026-12-10T18:40:00+08:00",
@@ -338,7 +350,15 @@ test("真实报告数据：周/月两根日期对齐的柱状图可点选某天�
   const activityFooter = activity.locator(".daily-chart-footer");
   const activityTip = activity.locator(".chart-tip");
 
-  // 默认选中锚点 12-09：热量提示完整度，运动提示时长与次数。
+  // 运动图以消耗热量（kcal）展示，并标注 MET 估算口径。
+  await expect(activity.locator(".daily-chart-heading h3")).toHaveText(
+    "每日运动消耗热量",
+  );
+  await expect(activity.locator(".daily-chart-unit")).toHaveText("kcal");
+  await expect(activity.locator(".daily-chart-legend")).toContainText("估算消耗");
+  await expect(activity.locator(".daily-chart-legend")).toContainText("消耗未知");
+
+  // 默认选中锚点 12-09：热量提示完整度，运动提示估算消耗、时长与次数。
   await expect(dietFooter).toContainText("12月9日 周三");
   await expect(dietFooter.locator(".daily-chart-badge")).toHaveText("完整");
   await expect(dietFooter).toContainText(
@@ -351,13 +371,22 @@ test("真实报告数据：周/月两根日期对齐的柱状图可点选某天�
 
   await expect(activityFooter).toContainText("12月9日 周三");
   await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
-    "已记录",
+    "已估算",
   );
-  await expect(activityFooter).toContainText("运动 30 分钟");
-  await expect(activityFooter).toContainText("1 次运动");
+  await expect(activityFooter).toContainText("消耗约 105 kcal");
+  await expect(activityFooter).toContainText("运动 30 分钟 · 1 次运动");
+  await expect(activityFooter).toContainText(
+    "按 MET 与默认体重 60kg 估算，仅供参考",
+  );
   await expect(activity.locator(".daily-chart-link")).toHaveAttribute(
     "href",
     "/activities?date=2026-12-09",
+  );
+
+  // 本周三次运动：骑行 40 分钟 272 + 步行 30 分钟 105 + 步行 20 分钟 70 = 447 kcal。
+  const reportActivityStat = page.locator(".report-stat--activity");
+  await expect(reportActivityStat).toContainText(
+    "估算消耗：447 千卡（按 MET，仅供参考）",
   );
 
   // 点击饮食图 12-08（第 2 天）：详情条与提示框同步切换，链接指向当天饮食记录。
@@ -399,10 +428,14 @@ test("真实报告数据：周/月两根日期对齐的柱状图可点选某天�
   const activityFooterAgain = activityAgain.locator(".daily-chart-footer");
   const activityTipAgain = activityAgain.locator(".chart-tip");
   await expect(activityFooterAgain).toContainText("12月10日 周四");
-  await expect(activityFooterAgain).toContainText("运动 20 分钟");
-  await expect(activityFooterAgain).toContainText("1 次运动");
+  await expect(activityFooterAgain).toContainText("消耗约 70 kcal");
+  await expect(activityFooterAgain).toContainText("运动 20 分钟 · 1 次运动");
   await expect(activityTipAgain).toBeVisible();
-  await expect(activityTipAgain).toContainText("运动 20 分钟");
+  await expect(activityTipAgain).toContainText("消耗约 70 kcal");
+  await expect(activityTipAgain).toContainText("运动 20 分钟 · 1 次运动");
+  await expect(activityTipAgain).toContainText(
+    "按 MET 与默认体重 60kg 估算，仅供参考",
+  );
   await expect(activityAgain.locator(".daily-chart-link")).toHaveAttribute(
     "href",
     "/activities?date=2026-12-10",
@@ -549,14 +582,21 @@ test("热量图区分完整、部分未知、热量未知与无记录，提示�
   await expect(dietTip).toBeVisible();
   await expect(dietTip).toContainText("已知 353 kcal，1 条食物明细中 1 条可计算");
 
-  // 运动图：同一天轴上区分无记录与有记录。
+  // 运动图：同一天轴上区分已估算消耗、消耗未知与无记录。
   const activity = chart(page, "activity");
   const activityFooter = activity.locator(".daily-chart-footer");
   const activityTip = activity.locator(".chart-tip");
   await expect(activityFooter).toContainText("12月9日 周三");
-  await expect(activityFooter).toContainText("运动 35 分钟");
-  await expect(activityFooter).toContainText("1 次运动");
+  await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
+    "已估算",
+  );
+  await expect(activityFooter).toContainText("消耗约 238 kcal");
+  await expect(activityFooter).toContainText("运动 35 分钟 · 1 次运动");
+  await expect(activityFooter).toContainText(
+    "按 MET 与默认体重 60kg 估算，仅供参考",
+  );
 
+  // 12-08：没有运动记录，留空而不是 0 kcal。
   await clickDay(page, activity, 1, 7);
   await expect(activityFooter).toContainText("12月8日 周二");
   await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
@@ -569,23 +609,49 @@ test("热量图区分完整、部分未知、热量未知与无记录，提示�
   );
   await expect(activityTip).toContainText("这一天还没有运动记录");
 
+  // 12-07：三次运动估算消耗 457 kcal。
   await clickDay(page, activity, 0, 7);
   await expect(activityFooter).toContainText("12月7日 周一");
   await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
-    "已记录",
+    "已估算",
   );
-  await expect(activityFooter).toContainText("运动 90 分钟");
-  await expect(activityFooter).toContainText("3 次运动");
+  await expect(activityFooter).toContainText("消耗约 457 kcal");
+  await expect(activityFooter).toContainText("运动 90 分钟 · 3 次运动");
   await expect(activityTip).toBeVisible();
   await expect(activityTip.locator(".chart-tip-body")).toHaveClass(
     /chart-tip-body--activity/,
   );
-  await expect(activityTip).toContainText("运动 90 分钟");
-  await expect(activityTip).toContainText("3 次运动");
+  await expect(activityTip).toContainText("消耗约 457 kcal");
+  await expect(activityTip).toContainText("运动 90 分钟 · 3 次运动");
+  await expect(activityTip).toContainText(
+    "按 MET 与默认体重 60kg 估算，仅供参考",
+  );
   await expect(activity.locator(".daily-chart-link")).toHaveAttribute(
     "href",
     "/activities?date=2026-12-07",
   );
+
+  // 12-11：有运动但消耗未知（无法按 MET 估算）：用“消耗未知”虚线框，不显示
+  // kcal，也不当作 0 kcal 画出柱子。
+  await clickDay(page, activity, 4, 7);
+  await expect(activityFooter).toContainText("12月11日 周五");
+  await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
+    "消耗未知",
+  );
+  await expect(activityFooter).toContainText("消耗未知");
+  await expect(activityFooter).toContainText(
+    "运动 45 分钟 · 2 次运动（未估算消耗，未按 0 计）",
+  );
+  await expect(activityFooter).not.toContainText("kcal");
+  await expect(activityTip).toBeVisible();
+  await expect(activityTip.locator(".chart-tip-body")).toHaveClass(
+    /chart-tip-body--activity-unknown/,
+  );
+  await expect(activityTip).toContainText("消耗未知");
+  await expect(activityTip).toContainText(
+    "运动 45 分钟 · 2 次运动（未估算消耗，未按 0 计）",
+  );
+  await expect(activityTip).not.toContainText("kcal");
 });
 
 test("整周没有任何记录时保留空态，并可从报告直接去记第一餐", async ({
@@ -625,6 +691,10 @@ test("只有运动没有饮食时：活动图正常画柱，热量图给出独�
   await expect(panel.locator(".report-stat--diet")).toContainText("暂无饮食记录");
   await expect(panel.locator(".report-stat--activity")).toContainText("1 次");
   await expect(panel.locator(".report-stat--activity")).toContainText("30 分钟");
+  // 步行 30 分钟（未指定强度）：3.5 MET × 60kg × 0.5h = 105 kcal。
+  await expect(panel.locator(".report-stat--activity")).toContainText(
+    "估算消耗：105 千卡（按 MET，仅供参考）",
+  );
 
   const diet = chart(page, "diet");
   const activity = chart(page, "activity");
@@ -646,17 +716,229 @@ test("只有运动没有饮食时：活动图正常画柱，热量图给出独�
     "/meals?date=2026-12-09",
   );
 
-  // 活动图有数据：不显示空态入口，详情条给出时长与次数。
+  // 消耗图有数据：不显示空态入口，详情条给出估算消耗、时长与次数。
   await expect(activity.locator(".daily-chart-empty-cta")).toHaveCount(0);
   const activityFooter = activity.locator(".daily-chart-footer");
   await expect(activityFooter).toContainText("12月9日 周三");
-  await expect(activityFooter.locator(".daily-chart-badge")).toHaveText("已记录");
-  await expect(activityFooter).toContainText("运动 30 分钟");
-  await expect(activityFooter).toContainText("1 次运动");
+  await expect(activityFooter.locator(".daily-chart-badge")).toHaveText("已估算");
+  await expect(activityFooter).toContainText("消耗约 105 kcal");
+  await expect(activityFooter).toContainText("运动 30 分钟 · 1 次运动");
+  await expect(activityFooter).toContainText(
+    "按 MET 与默认体重 60kg 估算，仅供参考",
+  );
   await expect(activity.locator(".daily-chart-link")).toHaveAttribute(
     "href",
     "/activities?date=2026-12-09",
   );
+});
+
+test("旧后端报告没有 daily 时：前端按日回退拉取并画出两张柱状图与估算消耗", async ({
+  page,
+}) => {
+  const request = page.request;
+  await startSession(request);
+  const foodId = await foodFinder(request);
+
+  // 12-09：午餐 米饭 100g(116)；快走 30 分钟中等强度 129 kcal。
+  await addMeal(request, {
+    mealType: "lunch",
+    eatenAt: "2026-12-09T12:10:00+08:00",
+    items: [{ foodId: foodId("米饭"), portionGrams: 100 }],
+  });
+  await addActivity(request, {
+    activityType: "brisk_walking",
+    startedAt: "2026-12-09T08:00:00+08:00",
+    durationMinutes: 30,
+    intensity: "moderate",
+  });
+
+  type MockedReport = {
+    daily?: unknown;
+    activity: { activityEnergyKcalKnown?: number | null };
+  };
+  type MockedActivity = Record<string, unknown>;
+  let reportRequests = 0;
+  const activityDates: string[] = [];
+
+  await page.route(/\/api\/reports(\?|$)/, async (route) => {
+    reportRequests += 1;
+    const response = await route.fetch();
+    const json = (await response.json()) as MockedReport;
+    // 模拟旧后端：响应里没有 daily，运动消耗合计恒为 NULL。
+    delete json.daily;
+    json.activity.activityEnergyKcalKnown = null;
+    await route.fulfill({ response, json });
+  });
+
+  // 模拟更旧的 /api/activities：即使有运动记录，estimatedEnergyKcal 也恒为 NULL，
+  // 前端需要用同一套 MET 公式兜底算出 129 kcal。
+  await page.route(/\/api\/activities(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const url = new URL(route.request().url());
+    activityDates.push(url.searchParams.get("date") ?? "");
+    const response = await route.fetch();
+    const json = (await response.json()) as MockedActivity[];
+    await route.fulfill({
+      response,
+      json: json.map((activity) => ({
+        ...activity,
+        estimatedEnergyKcal: null,
+        estimationMethod: null,
+      })),
+    });
+  });
+
+  await page.goto(pageUrl("reports?period=week&anchor=2026-12-09"));
+  const panel = page.locator(".report-panel");
+  await expect(panel.locator(".daily-charts-error")).toHaveCount(0);
+  await expect(panel.locator(".report-empty")).toHaveCount(0);
+
+  // 不再是两张卡各自的空态按钮，而是两张真正有数据的柱状图。
+  const diet = chart(page, "diet");
+  const activity = chart(page, "activity");
+  await expect(diet.locator("canvas")).toBeVisible();
+  await expect(activity.locator("canvas")).toBeVisible();
+  await expect(diet.locator(".daily-chart-empty-cta")).toHaveCount(0);
+  await expect(activity.locator(".daily-chart-empty-cta")).toHaveCount(0);
+
+  const dietFooter = diet.locator(".daily-chart-footer");
+  const activityFooter = activity.locator(".daily-chart-footer");
+  await expect(dietFooter).toContainText("12月9日 周三");
+  await expect(dietFooter.locator(".daily-chart-badge")).toHaveText("完整");
+  await expect(dietFooter).toContainText(
+    "已知 116 kcal，1 条食物明细中 1 条可计算",
+  );
+  await expect(activityFooter).toContainText("12月9日 周三");
+  await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
+    "已估算",
+  );
+  await expect(activityFooter).toContainText("消耗约 129 kcal");
+  await expect(activityFooter).toContainText("运动 30 分钟 · 1 次运动");
+  await expect(activityFooter).toContainText(
+    "按 MET 与默认体重 60kg 估算，仅供参考",
+  );
+
+  const weekDates = [
+    "2026-12-07",
+    "2026-12-08",
+    "2026-12-09",
+    "2026-12-10",
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13",
+  ];
+  expect(reportRequests).toBe(1);
+  expect(activityDates).toEqual(weekDates);
+
+  // 切到「本月」：回退按 [range.start, range.end) 拉取 12-01 至 12-31，共 31 天，
+  // 不会把右端点 2027-01-01 当成区间内的日期。
+  await page.locator(".report-tab").filter({ hasText: "本月" }).click();
+  await expect(page).toHaveURL(/\/reports\?period=month&anchor=2026-12-09$/);
+  const monthActivity = chart(page, "activity");
+  const monthActivityFooter = monthActivity.locator(".daily-chart-footer");
+  await expect(monthActivityFooter).toContainText("12月9日 周三");
+  await expect(monthActivityFooter).toContainText("消耗约 129 kcal");
+  await expect(monthActivityFooter.locator(".daily-chart-badge")).toHaveText(
+    "已估算",
+  );
+  expect(reportRequests).toBe(2);
+  expect(activityDates).toHaveLength(7 + 31);
+  expect(activityDates.slice(7)).toEqual(
+    Array.from(
+      { length: 31 },
+      (_, index) => `2026-12-${String(index + 1).padStart(2, "0")}`,
+    ),
+  );
+});
+
+test("v7 旧后端 daily 缺少运动能量字段时：只为有运动的日期补算消耗", async ({
+  page,
+}) => {
+  const request = page.request;
+  await startSession(request);
+  const foodId = await foodFinder(request);
+
+  // 12-09：午餐 米饭 100g(116)；步行 30 分钟（未指定强度）105 kcal。
+  await addMeal(request, {
+    mealType: "lunch",
+    eatenAt: "2026-12-09T12:10:00+08:00",
+    items: [{ foodId: foodId("米饭"), portionGrams: 100 }],
+  });
+  await addActivity(request, {
+    activityType: "walking",
+    startedAt: "2026-12-09T19:00:00+08:00",
+    durationMinutes: 30,
+  });
+  // 12-10：只有一餐，没有运动，不应触发运动接口补算。
+  await addMeal(request, {
+    mealType: "dinner",
+    eatenAt: "2026-12-10T18:40:00+08:00",
+    items: [{ foodId: foodId("番茄炒蛋"), portionGrams: 100 }],
+  });
+
+  let reportRequests = 0;
+  const activityDates: string[] = [];
+
+  await page.route(/\/api\/reports(\?|$)/, async (route) => {
+    reportRequests += 1;
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      daily?: Array<Record<string, unknown>>;
+      activity: { activityEnergyKcalKnown?: number | null };
+    };
+    // 模拟 v7 后端：daily 已有，但每个点都还没有 activityEnergyKcalKnown。
+    if (Array.isArray(json.daily)) {
+      json.daily = json.daily.map((point) => {
+        const copy = { ...point };
+        delete copy.activityEnergyKcalKnown;
+        return copy;
+      });
+    }
+    json.activity.activityEnergyKcalKnown = null;
+    await route.fulfill({ response, json });
+  });
+
+  await page.route(/\/api\/activities(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const url = new URL(route.request().url());
+    activityDates.push(url.searchParams.get("date") ?? "");
+    const response = await route.fetch();
+    const json = (await response.json()) as Array<Record<string, unknown>>;
+    await route.fulfill({
+      response,
+      json: json.map((activity) => ({
+        ...activity,
+        estimatedEnergyKcal: null,
+        estimationMethod: null,
+      })),
+    });
+  });
+
+  await page.goto(pageUrl("reports?period=week&anchor=2026-12-09"));
+  await expect(page.locator(".report-panel .daily-charts-error")).toHaveCount(0);
+
+  const diet = chart(page, "diet");
+  const activity = chart(page, "activity");
+  await expect(diet.locator(".daily-chart-footer")).toContainText(
+    "已知 116 kcal，1 条食物明细中 1 条可计算",
+  );
+  const activityFooter = activity.locator(".daily-chart-footer");
+  await expect(activityFooter).toContainText("12月9日 周三");
+  await expect(activityFooter.locator(".daily-chart-badge")).toHaveText(
+    "已估算",
+  );
+  await expect(activityFooter).toContainText("消耗约 105 kcal");
+  await expect(activityFooter).toContainText("运动 30 分钟 · 1 次运动");
+
+  // daily 本身已存在，所以报告只请求一次；运动接口只为 12-09 这一天补算。
+  expect(reportRequests).toBe(1);
+  expect(activityDates).toEqual(["2026-12-09"]);
 });
 
 test.describe("报告图表（手机 390×844）", () => {
@@ -671,7 +953,8 @@ test.describe("报告图表（手机 390×844）", () => {
     await startSession(request);
     const foodId = await foodFinder(request);
 
-    // 12-09：米饭 150g(174) + 苹果 100g(52) = 226 kcal；骑行 35 分钟。
+    // 12-09：米饭 150g(174) + 苹果 100g(52) = 226 kcal；骑行 35 分钟
+    // （未指定强度：6.8 MET × 60kg × 35/60h = 238 kcal）。
     await addMeal(request, {
       mealType: "lunch",
       eatenAt: "2026-12-09T12:10:00+08:00",
@@ -691,7 +974,7 @@ test.describe("报告图表（手机 390×844）", () => {
       eatenAt: "2026-12-10T12:15:00+08:00",
       items: [{ foodId: foodId("米饭"), portionGrams: 100 }],
     });
-    // 12-08：步行 20 分钟。
+    // 12-08：步行 20 分钟（未指定强度：3.5 MET × 60kg × 20/60h = 70 kcal）。
     await addActivity(request, {
       activityType: "walking",
       startedAt: "2026-12-08T19:00:00+08:00",
@@ -717,7 +1000,10 @@ test.describe("报告图表（手机 390×844）", () => {
       "已知 226 kcal，2 条食物明细中 2 条可计算",
     );
     await expect(activity.locator(".daily-chart-footer")).toContainText(
-      "运动 35 分钟",
+      "消耗约 238 kcal",
+    );
+    await expect(activity.locator(".daily-chart-footer")).toContainText(
+      "运动 35 分钟 · 1 次运动",
     );
 
     // 手机点按饮食图 12-10（第 4 天）：详情条、提示框和跳转链接都切到该日。
@@ -755,10 +1041,11 @@ test.describe("报告图表（手机 390×844）", () => {
     const activityFooter = activityAgain.locator(".daily-chart-footer");
     const activityTip = activityAgain.locator(".chart-tip");
     await expect(activityFooter).toContainText("12月8日 周二");
-    await expect(activityFooter).toContainText("运动 20 分钟");
-    await expect(activityFooter).toContainText("1 次运动");
+    await expect(activityFooter).toContainText("消耗约 70 kcal");
+    await expect(activityFooter).toContainText("运动 20 分钟 · 1 次运动");
     await expect(activityTip).toBeVisible();
-    await expect(activityTip).toContainText("运动 20 分钟");
+    await expect(activityTip).toContainText("消耗约 70 kcal");
+    await expect(activityTip).toContainText("运动 20 分钟 · 1 次运动");
     await expect(activityAgain.locator(".daily-chart-link")).toHaveAttribute(
       "href",
       "/activities?date=2026-12-08",

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Activity, ActivityIntensity } from "../api/activities";
+import { activityEnergyKcal } from "../utils/activityEnergy";
 import { formatTime } from "../utils/date";
 
 const props = defineProps<{
@@ -26,9 +27,8 @@ function intensityLabel(activity: Activity): string {
 }
 
 function energyLabel(activity: Activity): string {
-  return activity.estimatedEnergyKcal === null
-    ? "消耗未知"
-    : `${Math.round(activity.estimatedEnergyKcal)} 千卡`;
+  const kcal = activityEnergyKcal(activity);
+  return kcal === null ? "消耗未知" : `约 ${Math.round(kcal)} 千卡（估算）`;
 }
 </script>
 

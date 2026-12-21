@@ -13,7 +13,12 @@ import ActivityList from "../components/ActivityList.vue";
 import DateNavigator from "../components/DateNavigator.vue";
 import { getActivities, type Activity } from "../api/activities";
 import { showToast } from "../state/toast";
-import { formatDayLabel, normalizeDateQuery } from "../utils/date";
+import { activityEnergyKcal, round2 } from "../utils/activityEnergy";
+import {
+  formatDayLabel,
+  formatNumber,
+  normalizeDateQuery,
+} from "../utils/date";
 
 const route = useRoute();
 const router = useRouter();
@@ -30,10 +35,21 @@ let loadToken = 0;
 
 const totals = computed(() => {
   let minutes = 0;
+  let energySum = 0;
+  let energyKnown = 0;
   for (const activity of activities.value) {
     minutes += activity.durationMinutes;
+    const kcal = activityEnergyKcal(activity);
+    if (kcal !== null) {
+      energySum += kcal;
+      energyKnown += 1;
+    }
   }
-  return { minutes, sessions: activities.value.length };
+  return {
+    minutes,
+    sessions: activities.value.length,
+    energyKcal: energyKnown > 0 ? round2(energySum) : null,
+  };
 });
 
 // Group the day's activities by name so the summary card can show how the
@@ -154,7 +170,7 @@ onBeforeUnmount(() => {
         <p class="page-eyebrow">运动记录</p>
         <h2 class="page-title">按日期查看运动</h2>
         <p class="muted">
-          没有可靠的体重/MET 估算依据时，运动消耗保持未知，不估算热量；只记录活动与时长。
+          运动消耗按活动类型、强度与时长用 MET 估算（默认体重 60kg），仅作参考；也可以只记录活动与时长。
         </p>
       </div>
       <div class="page-actions">
@@ -193,7 +209,10 @@ onBeforeUnmount(() => {
           </div>
           <p class="stat-foot">
             <strong>{{ totals.sessions }} 次运动</strong>
-            <span>消耗未知也可记录</span>
+            <span v-if="totals.energyKcal !== null">
+              估算消耗约 {{ formatNumber(totals.energyKcal) }} 千卡（MET，仅参考）
+            </span>
+            <span v-else>消耗按 MET 估算（默认 60kg）</span>
           </p>
 
           <div

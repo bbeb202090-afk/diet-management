@@ -207,7 +207,7 @@ async function submit(): Promise<void> {
       </div>
 
       <p class="hint">
-        没有可靠的体重/MET 估算依据时，运动消耗保持未知，不估算热量；只记录活动与时长。
+        运动消耗会按运动项目、强度与时长用 MET 估算（默认体重 60kg），仅作参考，不代表实测消耗；强度不指定时按基础 MET 估算。
       </p>
       <p v-if="durationError" class="field-error">{{ durationError }}</p>
       <p v-if="errorMessage" class="alert" role="alert">{{ errorMessage }}</p>

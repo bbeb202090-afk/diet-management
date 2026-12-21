@@ -1588,7 +1588,8 @@ select:disabled {
   border-left-color: #b9c9be;
 }
 
-.chart-tip-body--unknown {
+.chart-tip-body--unknown,
+.chart-tip-body--activity-unknown {
   border-left-color: var(--accent);
 }
 
@@ -1666,9 +1667,15 @@ select:disabled {
 }
 
 .daily-chart-badge--partial,
-.daily-chart-badge--unknown {
+.daily-chart-badge--unknown,
+.daily-chart-badge--activity-unknown {
   background: #fbf0e1;
   color: #8a5a13;
+}
+
+.daily-charts-loading .empty-title,
+.daily-charts-error .empty-title {
+  color: var(--ink);
 }
 
 .daily-chart-badge--empty,

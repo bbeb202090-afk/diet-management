@@ -167,8 +167,8 @@ export class FakeReportAgent implements ReportAgent {
     if (hasActivity) {
       const activityEnergyText =
         activity.activityEnergyKcalKnown === null
-          ? `${label}运动消耗缺少可靠估算依据，按未知保留，没有按 0 计算。`
-          : `${label}已知运动消耗合计为 ${activity.activityEnergyKcalKnown} 千卡，只代表已有可靠估算的部分。`;
+          ? `${label}运动消耗缺少可估算的活动类型，按未知保留，没有按 0 计算。`
+          : `${label}运动消耗按活动类型、强度与时长用 MET 估算合计约 ${activity.activityEnergyKcalKnown} 千卡（默认体重 60kg，仅供参考）。`;
       sections.push({
         key: "activity",
         metricKeys: [
@@ -187,8 +187,12 @@ export class FakeReportAgent implements ReportAgent {
         `有 ${diet.itemsWithUnknownEnergy} 条明细没有可用营养数据，热量合计只代表已知部分。`,
       );
     }
-    if (hasActivity && activity.activityEnergyKcalKnown === null) {
-      caveats.push("运动消耗缺少可靠估算依据，按未知保留，未按 0 计算。");
+    if (hasActivity) {
+      caveats.push(
+        activity.activityEnergyKcalKnown === null
+          ? "运动消耗缺少可估算的活动类型，按未知保留，未按 0 计算。"
+          : "运动消耗为按 MET 与默认体重 60kg 估算的参考值，不代表实测消耗。",
+      );
     }
 
     return {
