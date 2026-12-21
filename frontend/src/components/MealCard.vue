@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RouterLink } from "vue-router";
 import type { Meal, MealItem, MealType } from "../api/meals";
 import { formatNumber, formatTime } from "../utils/date";
 
@@ -83,6 +84,15 @@ function mealEnergyLabel(meal: Meal): string {
         </div>
       </li>
     </ul>
+
+    <div class="meal-foot">
+      <RouterLink
+        class="link meal-edit-link"
+        :to="{ name: 'meal-edit', params: { id: meal.id } }"
+      >
+        修改
+      </RouterLink>
+    </div>
 
     <slot name="footer" />
   </article>

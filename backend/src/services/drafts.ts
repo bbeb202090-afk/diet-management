@@ -10,22 +10,23 @@ import {
   confirmDraftSchema,
   visionOutputSchema,
   type ConfirmDraftInput,
+  type ConfirmDraftItem,
   type DraftCandidate,
   type DraftDto,
   type DraftStatus,
   type StoredDraftMeta,
 } from "../domain/draft";
 import {
-  buildMealItems,
-  MealItemError,
   numericToNumber,
   toMealDto,
   type FoodReference,
   type MealDto,
+  type NormalizedMealItem,
 } from "../domain/meal";
 import { ApiError, validationError } from "../http/errors";
 import { parseInput } from "../lib/validation";
 import { loadFoodMatcher } from "./matching";
+import { resolveMealItems } from "./meal-nutrition";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGE_EDGE = 1280;
@@ -334,22 +335,103 @@ async function findMealByDraftId(
   return meal ? toMealDto(meal) : null;
 }
 
+function validateConfirmCandidateIds(
+  candidateIds: Set<string>,
+  items: ConfirmDraftItem[],
+): void {
+  const missingCandidate: Record<string, string> = {};
+  items.forEach((item, index) => {
+    if (item.candidateId && !candidateIds.has(item.candidateId)) {
+      missingCandidate[`items.${index}.candidateId`] = "候选不存在";
+    }
+  });
+  if (Object.keys(missingCandidate).length > 0) {
+    throw validationError(missingCandidate);
+  }
+}
+
+async function loadConfirmFoods(
+  client: Pick<typeof prisma, "foods">,
+  items: ConfirmDraftItem[],
+): Promise<{
+  foodMap: Map<string, FoodReference>;
+  foodGroups: Map<string, string | null>;
+}> {
+  const foodIds = [
+    ...new Set(items.flatMap((item) => (item.foodId ? [item.foodId] : []))),
+  ];
+  const foods = foodIds.length
+    ? await client.foods.findMany({ where: { id: { in: foodIds } } })
+    : [];
+  const foodMap = new Map<string, FoodReference>(
+    foods.map((food) => [food.id, food]),
+  );
+  const foodGroups = new Map<string, string | null>(
+    foods.map((food) => [food.id, food.food_group]),
+  );
+
+  const missingFoods: Record<string, string> = {};
+  items.forEach((item, index) => {
+    if (item.foodId && !foodMap.has(item.foodId)) {
+      missingFoods[`items.${index}.foodId`] = "食物不存在";
+    }
+  });
+  if (Object.keys(missingFoods).length > 0) {
+    throw validationError(missingFoods);
+  }
+
+  return { foodMap, foodGroups };
+}
+
 /**
  * Confirms a draft in one transaction:
  *   lock draft row -> verify owner/status/expiry -> recompute nutrition from
- *   the food library -> insert meal + items -> mark confirmed.
+ *   the food library (and ask the text Agent for items without a reference) ->
+ *   insert meal + items -> mark confirmed.
  * Repeating a confirm for an already confirmed draft returns the same meal.
+ *
+ * Nutrition estimation is pre-resolved outside the transaction so a slow or
+ * failing Agent never holds the draft row lock; the transaction re-checks
+ * every condition under the lock and only resolves again in the rare case a
+ * draft became ready between preflight and lock.
  */
 export async function confirmDraft(
   userId: string,
   draftId: string,
   rawInput: unknown,
   deps: AppDependencies,
+  testSignal?: string,
 ): Promise<ConfirmDraftResult> {
   const input = parseInput(confirmDraftSchema, rawInput);
   const schema = config.dbSchema;
   if (!SCHEMA_NAME_RE.test(schema)) {
     throw new Error(`DB_SCHEMA 不合法: ${schema}`);
+  }
+
+  let preResolvedItems: NormalizedMealItem[] | null = null;
+  const preflightDraft = await prisma.food_recognition_drafts.findFirst({
+    where: { id: draftId, user_id: userId },
+  });
+  if (
+    preflightDraft &&
+    preflightDraft.status === "ready" &&
+    preflightDraft.expires_at.getTime() > deps.clock().getTime()
+  ) {
+    validateConfirmCandidateIds(
+      new Set(
+        storedCandidates(preflightDraft.candidates).map(
+          (candidate) => candidate.candidateId,
+        ),
+      ),
+      input.items,
+    );
+    const { foodMap } = await loadConfirmFoods(prisma, input.items);
+    preResolvedItems = await resolveMealItems(
+      input.items,
+      foodMap,
+      deps,
+      testSignal,
+    );
   }
 
   let result: ConfirmDraftResult & { imageObjectKey: string | null };
@@ -398,55 +480,22 @@ export async function confirmDraft(
         throw new ApiError(409, "DRAFT_NOT_AVAILABLE", "草稿当前不可确认");
       }
 
-      const candidateIds = new Set(
-        storedCandidates(draft.candidates).map((candidate) => candidate.candidateId),
-      );
-      const missingCandidate: Record<string, string> = {};
-      input.items.forEach((item, index) => {
-        if (item.candidateId && !candidateIds.has(item.candidateId)) {
-          missingCandidate[`items.${index}.candidateId`] = "候选不存在";
-        }
-      });
-      if (Object.keys(missingCandidate).length > 0) {
-        throw validationError(missingCandidate);
-      }
-
-      const foodIds = [
-        ...new Set(
-          input.items.flatMap((item) => (item.foodId ? [item.foodId] : [])),
+      validateConfirmCandidateIds(
+        new Set(
+          storedCandidates(draft.candidates).map(
+            (candidate) => candidate.candidateId,
+          ),
         ),
-      ];
-      const foods = foodIds.length
-        ? await transaction.foods.findMany({ where: { id: { in: foodIds } } })
-        : [];
-      const foodMap = new Map<string, FoodReference>(
-        foods.map((food) => [food.id, food]),
-      );
-      const foodGroups = new Map<string, string | null>(
-        foods.map((food) => [food.id, food.food_group]),
+        input.items,
       );
 
-      const missingFoods: Record<string, string> = {};
-      input.items.forEach((item, index) => {
-        if (item.foodId && !foodMap.has(item.foodId)) {
-          missingFoods[`items.${index}.foodId`] = "食物不存在";
-        }
-      });
-      if (Object.keys(missingFoods).length > 0) {
-        throw validationError(missingFoods);
-      }
-
-      let items;
-      try {
-        items = buildMealItems(input.items, foodMap);
-      } catch (error) {
-        if (error instanceof MealItemError) {
-          throw validationError({
-            [`items.${error.index}.${error.field}`]: error.message,
-          });
-        }
-        throw error;
-      }
+      const { foodMap, foodGroups } = await loadConfirmFoods(
+        transaction,
+        input.items,
+      );
+      const items =
+        preResolvedItems ??
+        (await resolveMealItems(input.items, foodMap, deps, testSignal));
 
       const meal = await transaction.meal_logs.create({
         data: {

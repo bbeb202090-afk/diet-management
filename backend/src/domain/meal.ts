@@ -23,6 +23,31 @@ export const eatenAtSchema = z
   )
   .refine((value) => !Number.isNaN(Date.parse(value)), "时间不合法");
 
+function refineMealItem(
+  value: {
+    foodId?: string;
+    name?: string;
+    portionGrams?: number;
+    portionNote?: string;
+  },
+  context: z.RefinementCtx,
+): void {
+  if (!value.foodId && !value.name) {
+    context.addIssue({
+      code: "custom",
+      path: ["name"],
+      message: "自定义食物必须填写名称",
+    });
+  }
+  if (value.portionGrams == null && value.portionNote == null) {
+    context.addIssue({
+      code: "custom",
+      path: ["portionGrams"],
+      message: "克数和份量说明至少填写一项",
+    });
+  }
+}
+
 export const mealItemInputSchema = z
   .strictObject({
     foodId: z.string().regex(UUID_RE, "必须是合法的 UUID").optional(),
@@ -40,27 +65,41 @@ export const mealItemInputSchema = z
       .max(200, "份量说明不能超过 200 字")
       .optional(),
   })
-  .superRefine((value, context) => {
-    if (!value.foodId && !value.name) {
-      context.addIssue({
-        code: "custom",
-        path: ["name"],
-        message: "自定义食物必须填写名称",
-      });
-    }
-    if (value.portionGrams == null && value.portionNote == null) {
-      context.addIssue({
-        code: "custom",
-        path: ["portionGrams"],
-        message: "克数和份量说明至少填写一项",
-      });
-    }
-  });
+  .superRefine(refineMealItem);
+
+/**
+ * Update items may carry the id of an existing meal_items row so the backend
+ * can update it in place (preserving photo metadata such as food_group,
+ * cooking_style and source_candidate_id). New items omit `id`.
+ */
+export const mealItemUpdateSchema = z
+  .strictObject({
+    id: z.string().regex(UUID_RE, "必须是合法的 UUID").optional(),
+    foodId: z.string().regex(UUID_RE, "必须是合法的 UUID").optional(),
+    name: z.string().trim().min(1, "食物名称不能为空").max(100).optional(),
+    portionGrams: z
+      .number()
+      .finite("份量必须是有限数字")
+      .gt(0, "份量必须大于 0")
+      .lte(10000, "份量不能超过 10000 克")
+      .optional(),
+    portionNote: z
+      .string()
+      .trim()
+      .min(1, "份量说明不能为空")
+      .max(200, "份量说明不能超过 200 字")
+      .optional(),
+  })
+  .superRefine(refineMealItem);
+
+const mealFields = {
+  mealType: z.enum(MEAL_TYPES, { message: "餐次不合法" }),
+  eatenAt: eatenAtSchema,
+};
 
 export const mealInputSchema = z
   .strictObject({
-    mealType: z.enum(MEAL_TYPES, { message: "餐次不合法" }),
-    eatenAt: eatenAtSchema,
+    ...mealFields,
     items: z
       .array(mealItemInputSchema)
       .min(1, "至少添加一条明细")
@@ -68,8 +107,76 @@ export const mealInputSchema = z
   })
   .strict();
 
+/** PATCH replaces the whole meal snapshot; item ids are optional. */
+export const mealUpdateInputSchema = z
+  .strictObject({
+    ...mealFields,
+    items: z
+      .array(mealItemUpdateSchema)
+      .min(1, "至少添加一条明细")
+      .max(50, "一餐最多 50 条明细"),
+  })
+  .strict();
+
+export const mealParamsSchema = z.object({
+  id: z.string().regex(UUID_RE, "必须是合法的 UUID"),
+});
+
 export type MealInput = z.infer<typeof mealInputSchema>;
 export type MealItemInput = z.infer<typeof mealItemInputSchema>;
+export type MealUpdateInput = z.infer<typeof mealUpdateInputSchema>;
+export type MealItemUpdateInput = z.infer<typeof mealItemUpdateSchema>;
+
+// ---------------------------------------------------------------------------
+// Text Agent: nutrition estimation for items without a food-library reference
+// ---------------------------------------------------------------------------
+
+export const FOOD_NUTRITION_PROMPT_VERSION = "food-nutrition/v1";
+export const FOOD_NUTRITION_INPUT_SCHEMA_VERSION = "food-nutrition-input/v1";
+
+export type FoodNutritionAgentInput = {
+  schemaVersion: typeof FOOD_NUTRITION_INPUT_SCHEMA_VERSION;
+  locale: "zh-CN";
+  foodName: string;
+  portionGrams: number | null;
+  portionNote: string | null;
+};
+
+/**
+ * Strict model output contract. The Agent receives the portion size and
+ * returns nutrition for that whole portion (not per 100g). Energy is required
+ * and must be non-negative; macros may be unknown (null).
+ */
+export const foodNutritionAgentOutputSchema = z.strictObject({
+  schemaVersion: z.literal(FOOD_NUTRITION_PROMPT_VERSION),
+  energyKcal: z
+    .number()
+    .finite("热量必须是有限数字")
+    .min(0, "热量不能为负数")
+    .max(100000, "热量超出合理范围"),
+  proteinG: z
+    .number()
+    .finite("蛋白质必须是有限数字")
+    .min(0, "蛋白质不能为负数")
+    .max(10000, "蛋白质超出合理范围")
+    .nullable(),
+  carbsG: z
+    .number()
+    .finite("碳水必须是有限数字")
+    .min(0, "碳水不能为负数")
+    .max(10000, "碳水超出合理范围")
+    .nullable(),
+  fatG: z
+    .number()
+    .finite("脂肪必须是有限数字")
+    .min(0, "脂肪不能为负数")
+    .max(10000, "脂肪超出合理范围")
+    .nullable(),
+});
+
+export type FoodNutritionAgentOutput = z.infer<
+  typeof foodNutritionAgentOutputSchema
+>;
 
 export type NumericLike =
   | { toString(): string }
@@ -128,10 +235,11 @@ function scaled(value: NumericLike, factor: number): number | null {
 }
 
 /**
- * Turns validated request items into database snapshots.
- *
- * Rule of thumb: only values we can verify are stored. A custom food has no
- * reference nutrition, so its macro fields stay NULL instead of guessing.
+ * Computes reference-based snapshots from the food library (`food_reference`).
+ * Items without a usable reference (custom foods, foods whose nutrition is
+ * NULL, or portionNote-only items) come back with `nutritionSource: null`;
+ * `services/meal-nutrition.ts` then asks the text Agent to estimate them
+ * instead of guessing locally.
  */
 export function buildMealItems(
   inputs: MealItemInput[],

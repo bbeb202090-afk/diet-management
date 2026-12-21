@@ -100,7 +100,14 @@ export function createMealDraftsRouter(deps: AppDependencies): Router {
       throw unauthorized();
     }
     const { id } = parseInput(draftParamsSchema, request.params);
-    const result = await confirmDraft(auth.userId, id, request.body, deps);
+    const testSignal = request.header("x-test-text") ?? undefined;
+    const result = await confirmDraft(
+      auth.userId,
+      id,
+      request.body,
+      deps,
+      testSignal,
+    );
     response.status(result.alreadyConfirmed ? 200 : 201).json(result.meal);
   });
 

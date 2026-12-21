@@ -46,6 +46,8 @@ export type SessionResponse = {
 };
 
 export type MealItemInput = {
+  /** Existing meal_items id when editing a meal (keeps photo metadata). */
+  id?: string;
   foodId?: string;
   name?: string;
   portionGrams?: number;
@@ -158,6 +160,20 @@ export async function getMeals(date: string): Promise<Meal[]> {
 export function createMeal(input: CreateMealInput): Promise<Meal> {
   return request<Meal>("/api/meals", {
     method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getMeal(id: string): Promise<Meal> {
+  return request<Meal>(`/api/meals/${encodeURIComponent(id)}`);
+}
+
+export function updateMeal(
+  id: string,
+  input: CreateMealInput,
+): Promise<Meal> {
+  return request<Meal>(`/api/meals/${encodeURIComponent(id)}`, {
+    method: "PATCH",
     body: JSON.stringify(input),
   });
 }

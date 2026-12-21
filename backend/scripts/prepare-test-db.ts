@@ -6,7 +6,8 @@ import { Client } from "pg";
 /**
  * Prepares the disposable PostgreSQL test database:
  *  - applies the baseline schema (idempotent, never drops anything);
- *  - applies every migration in db/migrations (all are written to be idempotent);
+ *  - applies every migration in db/migrations (all are written to be idempotent,
+ *    including 004_demo_foods.sql which idempotently inserts the four demo foods);
  *  - seeds the four demo foods when the foods table is empty, using fixed IDs
  *    so the existing manual Playwright test keeps finding "米饭".
  *

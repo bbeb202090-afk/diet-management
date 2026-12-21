@@ -3,13 +3,17 @@ import { computed, ref, watch } from "vue";
 import {
   ApiError,
   createMeal,
+  updateMeal,
   type Food,
+  type Meal,
+  type MealItem,
   type MealItemInput,
   type MealType,
 } from "../api/meals";
 import {
   combineDateAndTime,
   formatDayLabel,
+  formatTime,
   nowTimeString,
   todayString,
 } from "../utils/date";
@@ -17,6 +21,8 @@ import {
 const props = defineProps<{
   date: string;
   foods: Food[];
+  /** When present the form edits this meal instead of creating a new one. */
+  meal?: Meal | null;
 }>();
 
 const emit = defineEmits<{
@@ -32,6 +38,8 @@ const MEAL_TYPES: Array<{ value: MealType; label: string }> = [
 
 type DraftItem = {
   key: number;
+  /** Existing meal_items id while editing; omitted for new items. */
+  id?: string;
   foodId: string;
   name: string;
   // Vue's v-model on <input type="number"> yields a number, an empty string,
@@ -49,6 +57,17 @@ function blankItem(): DraftItem {
     name: "",
     grams: "",
     note: "",
+  };
+}
+
+function itemFromMeal(item: MealItem): DraftItem {
+  return {
+    key: nextKey++,
+    id: item.id,
+    foodId: item.foodId ?? "",
+    name: item.foodId ? "" : item.foodName,
+    grams: item.portionGrams ?? "",
+    note: item.portionNote ?? "",
   };
 }
 
@@ -73,9 +92,18 @@ function defaultTime(date: string): string {
   return date === todayString() ? nowTimeString() : "12:00";
 }
 
-const mealType = ref<MealType>(defaultMealType(props.date));
-const time = ref(defaultTime(props.date));
-const items = ref<DraftItem[]>([blankItem()]);
+const isEdit = computed(() => Boolean(props.meal));
+const mealType = ref<MealType>(
+  props.meal ? props.meal.mealType : defaultMealType(props.date),
+);
+const time = ref(
+  props.meal ? formatTime(props.meal.eatenAt) : defaultTime(props.date),
+);
+const items = ref<DraftItem[]>(
+  props.meal && props.meal.items.length > 0
+    ? props.meal.items.map(itemFromMeal)
+    : [blankItem()],
+);
 const submitting = ref(false);
 const errorMessage = ref("");
 const itemErrors = ref<Record<number, string>>({});
@@ -85,9 +113,31 @@ const mealTypeLabel = computed(
     MEAL_TYPES.find((option) => option.value === mealType.value)?.label ?? "用餐",
 );
 
+function applyMeal(meal: Meal): void {
+  mealType.value = meal.mealType;
+  time.value = formatTime(meal.eatenAt);
+  items.value =
+    meal.items.length > 0 ? meal.items.map(itemFromMeal) : [blankItem()];
+  itemErrors.value = {};
+  errorMessage.value = "";
+}
+
+watch(
+  () => props.meal,
+  (next) => {
+    if (next) {
+      applyMeal(next);
+    }
+  },
+);
+
 watch(
   () => props.date,
   (next) => {
+    // Editing keeps the meal's own date/time; only a create form resets.
+    if (props.meal) {
+      return;
+    }
     time.value = defaultTime(next);
     mealType.value = defaultMealType(next);
     itemErrors.value = {};
@@ -109,7 +159,7 @@ function removeItem(index: number): void {
 
 function foodLabel(food: Food): string {
   if (food.kcal_per_100g === null) {
-    return `${food.name}（营养未知）`;
+    return `${food.name}（营养待估算）`;
   }
   return `${food.name}（${Math.round(food.kcal_per_100g)} 千卡/100g）`;
 }
@@ -151,6 +201,9 @@ function toPayload(): MealItemInput[] {
     const note = item.note.trim();
     const payload: MealItemInput = {};
 
+    if (item.id) {
+      payload.id = item.id;
+    }
     if (item.foodId) {
       payload.foodId = item.foodId;
     } else {
@@ -218,12 +271,17 @@ async function submit(): Promise<void> {
 
   submitting.value = true;
   try {
-    await createMeal({
+    const payload = {
       mealType: mealType.value,
       eatenAt: combineDateAndTime(props.date, time.value || "12:00"),
       items: toPayload(),
-    });
-    resetForm();
+    };
+    if (props.meal) {
+      await updateMeal(props.meal.id, payload);
+    } else {
+      await createMeal(payload);
+      resetForm();
+    }
     emit("saved");
   } catch (error) {
     applyServerError(error);
@@ -237,7 +295,7 @@ async function submit(): Promise<void> {
   <section id="meal-form" class="card form-card">
     <header class="card-head">
       <div>
-        <h2>记一餐</h2>
+        <h2>{{ isEdit ? "修改餐食" : "记一餐" }}</h2>
         <p class="muted">{{ formatDayLabel(props.date) }} · {{ mealTypeLabel }}</p>
       </div>
       <span class="pill">{{ mealTypeLabel }}</span>
@@ -329,7 +387,7 @@ async function submit(): Promise<void> {
             </label>
           </div>
 
-          <p class="hint">克数和份量说明至少填写一项；没有营养数据的食物不会估算热量。</p>
+          <p class="hint">克数和份量说明至少填写一项；没有营养数据的食物会由文本 Agent 估算热量。</p>
           <p v-if="itemErrors[index]" class="field-error">{{ itemErrors[index] }}</p>
         </div>
       </div>
@@ -344,7 +402,7 @@ async function submit(): Promise<void> {
           + 添加明细
         </button>
         <button type="submit" class="primary" :disabled="submitting">
-          {{ submitting ? "保存中…" : "保存这一餐" }}
+          {{ submitting ? "保存中…" : isEdit ? "保存修改" : "保存这一餐" }}
         </button>
       </div>
 

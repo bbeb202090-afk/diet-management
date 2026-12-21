@@ -6,7 +6,7 @@ import type { ReportAgent, TextAgent, VisionAgent } from "./types";
 export type AppDependencies = {
   visionAgent: VisionAgent;
   reportAgent: ReportAgent;
-  /** Shared text-model client for concern analysis and weekly plan tasks. */
+  /** Shared text-model client for concern, plan and food nutrition tasks. */
   textAgent: TextAgent;
   imageStore: ImageStore;
   clock: () => Date;
@@ -68,7 +68,7 @@ export function createRuntimeDependencies(): AppDependencies {
     allowFakeAgentsInProduction
   ) {
     console.warn(
-      "[agents] 生产环境正在使用 fake Agent（ALLOW_FAKE_AGENTS_IN_PRODUCTION=true）：拍照识别、报告解读、困扰分析与计划均为固定演示结果，真实模型适配器尚未接入。",
+      "[agents] 生产环境正在使用 fake Agent（ALLOW_FAKE_AGENTS_IN_PRODUCTION=true）：拍照识别、报告解读、困扰分析、计划与未知食物营养估算均为固定演示结果，真实模型适配器尚未接入。",
     );
   }
 

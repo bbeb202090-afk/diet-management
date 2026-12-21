@@ -99,11 +99,17 @@ test("上传照片识别草稿，把米饭改成 120 克确认后刷新仍可见
   // 116 kcal/100g * 1.2 = 139.2 -> 139 千卡, recomputed by the backend.
   await expect(savedRice.getByText("139 千卡")).toBeVisible();
 
+  // 未匹配食物库的自定义明细由文本 Agent 估算：默认 150 kcal/100g × 0.8 = 120 千卡，
+  // 蛋白 8 × 0.8 = 6.4g，不再保持“热量未知”。
   const savedDish = mealCard
     .locator(".meal-item")
     .filter({ hasText: dishName });
   await expect(savedDish.locator(".meal-item-portion")).toHaveText("80 克");
-  await expect(savedDish.getByText("热量未知")).toBeVisible();
+  await expect(savedDish.locator(".meal-item-meta")).toContainText("120 千卡");
+  await expect(savedDish.locator(".meal-item-meta")).toContainText("蛋白 6.4g");
+  await expect(savedDish.getByText("热量未知")).toHaveCount(0);
+  // 整餐合计：139.2 + 120 = 259.2 -> 259 千卡。
+  await expect(mealCard.locator(".meal-energy")).toHaveText("259 千卡");
 
   // 5. Reload: the confirmed meal persists in the selected day's list.
   await page.reload();
@@ -118,6 +124,10 @@ test("上传照片识别草稿，把米饭改成 120 克确认后刷新仍可见
     .locator(".meal-item")
     .filter({ hasText: "米饭" });
   await expect(reloadedRice.locator(".meal-item-portion")).toHaveText("120 克");
+  const reloadedDish = reloadedCard
+    .locator(".meal-item")
+    .filter({ hasText: dishName });
+  await expect(reloadedDish.locator(".meal-item-meta")).toContainText("120 千卡");
 
   // 6. 从列表页再次进入拍照记餐：mode=photo 保留在 URL 中，刷新后拍照区域仍在。
   await page.getByRole("link", { name: "拍照记餐" }).click();

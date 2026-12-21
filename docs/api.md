@@ -74,9 +74,18 @@
 
 ## 餐食
 
+### 营养快照规则
+
+`POST /api/meals`、`PATCH /api/meals/:id` 与草稿确认都使用同一套营养解析（`backend/src/services/meal-nutrition.ts`）：
+
+- **食物库引用**（`nutritionSource = "food_reference"`）：明细带 `foodId`、食物存在、带 `portionGrams`，且该食物至少有一项营养非 `null` 时，本地按 `每 100g 值 × 克数 / 100` 计算并四舍五入到两位小数。食物库缺少的某一项营养保持 `null`。
+- **文本 Agent 估算**（`nutritionSource = "text_agent"`）：其余明细——自定义食物（只有 `name`）、食物库引用但只有 `portionNote` 没有克数、或食物库营养四项全为 `null`——逐条调用共享 `TextAgent`（`task: "food_nutrition"`，提示词版本 `food-nutrition/v1`，输入 `schemaVersion/locale/foodName/portionGrams/portionNote`），由 Agent 估算**整份**食物的热量与三大营养素。输出必须通过 strict zod 校验（`energyKcal` 必填非负，`proteinG/carbsG/fatG` 可空非负），成功后写入四舍五入到两位小数的估值。
+- 后端**不在本地猜测营养**：所有明细的营养先在写事务之外解析完成；任意一条需要 Agent 的明细失败（8 秒超时或返回非法输出）时整次请求失败，返回可重试的 `502 AGENT_FAILED`（“营养估算暂时不可用，请稍后重试”）或 `504 AGENT_TIMEOUT`（“营养估算暂时超时，请稍后重试”），数据库不写入任何半成品。
+- 历史记录中可能仍有 `nutritionSource = null` 且四项营养全为 `null` 的明细（旧版写入）；读取与报告聚合时保持 `null`，不按 0 计。新写入的 API 餐食不再产生这种“未知”明细。
+
 ### `POST /api/meals`
 
-需要有效会话。一餐的所有明细在同一个事务中写入；任意一条不合法则整餐不保存。
+需要有效会话。一餐的所有明细在同一个事务中写入；任意一条不合法或营养估算失败则整餐不保存。
 
 ```json
 {
@@ -96,9 +105,9 @@
 - `items`：1–50 条。
 - 每条明细必须有 `foodId` 或 `name` 之一。
 - 每条明细必须有 `portionGrams` 或 `portionNote` 之一；克数需大于 0 且不超过 10000。
-- 禁止客户端字段（如 `userId`）会被拒绝。
-- 有 `foodId` 且食物存在、同时有克数时，按食物每 100g 营养计算并四舍五入到两位小数。
-- 自定义食物、缺少营养来源、只有份量说明时，营养字段保持 `null`。
+- 禁止客户端字段（如 `userId`、`energyKcal`、`nutritionSource`）会被 422 拒绝。
+- 营养按上文“营养快照规则”生成；第二条自定义明细会由文本 Agent 估算整份营养。
+- 服务端先校验并取回食物库引用，再解析营养（可能调用文本 Agent），最后才开启写事务插入 `meal_logs` 与 `meal_items`。
 
 成功返回 `201`，结构为 camelCase：
 
@@ -120,10 +129,24 @@
       "proteinG": 3.9,
       "carbsG": 38.9,
       "fatG": 0.45
+    },
+    {
+      "id": "0e7b0e7f-1a71-4f0d-8f15-8e6f2a2f7a11",
+      "foodId": null,
+      "foodName": "番茄炒蛋",
+      "portionGrams": null,
+      "portionNote": "半份",
+      "nutritionSource": "text_agent",
+      "energyKcal": 85,
+      "proteinG": 4.8,
+      "carbsG": 3.9,
+      "fatG": 5.6
     }
   ]
 }
 ```
+
+> 上例中自定义明细的数值来自测试用 `FakeTextAgent`（命中“番茄炒蛋”关键字，无克数时按 100g 估算）；真实模型适配器尚未接入。
 
 ### `GET /api/meals?date=YYYY-MM-DD`
 
@@ -142,6 +165,36 @@
 ```
 
 没有记录时返回 `[]`。
+
+### `GET /api/meals/:id`
+
+需要有效会话。返回当前用户的一条餐食快照（结构同上）；`id` 不是合法 UUID 返回 `422 VALIDATION_ERROR`（字段 `id`）；餐食不存在或属于其他会话返回 `404 MEAL_NOT_FOUND`（“餐食不存在”）。
+
+### `PATCH /api/meals/:id`
+
+需要有效会话。**整餐替换**：请求体结构与 `POST /api/meals` 相同，`items` 为修改后的完整明细列表（1–50 条），每条明细还可以带可选 `id`（该餐已有明细的 UUID）。
+
+```json
+{
+  "mealType": "dinner",
+  "eatenAt": "2026-12-20T18:40:00+08:00",
+  "items": [
+    { "id": "80d04283-87f7-4693-b72d-5b937671bafa", "foodId": "56a971dd-1b74-45fc-94b5-2d3011096976", "portionGrams": 150 },
+    { "name": "番茄炒蛋", "portionGrams": 200 }
+  ]
+}
+```
+
+规则与语义：
+
+- `mealType`、`eatenAt`、`items` 校验规则同 `POST`；夹带营养字段等未知字段返回 422。`id` 不是合法 UUID 返回 422（字段 `id`）。
+- 明细 `id` 必须属于该餐食且不能重复，否则返回 422（字段 `items.N.id`：“明细不存在”/“明细 id 不能重复”）。
+- **原地更新**：带 `id` 的明细按该 id 更新原行；未带 `id` 的明细按相同 `foodId` 匹配该餐中第一条尚未占用的旧明细并原地更新；匹配不到则新增。未出现在请求里的旧明细被删除。
+- 原地更新保留明细行 `id` 及拍照确认时写入的 `food_group`、`cooking_style`、`source_candidate_id`；`meal_logs.source` 与 `recognition_draft_id` 保持不变（拍照确认的餐食修改后仍是 `source='photo'` 并关联原草稿）。
+- 所有明细的营养在事务之外按“营养快照规则”重新解析（改克数、改食物或改为自定义都会重算）；文本 Agent 失败/超时返回可重试的 `502 AGENT_FAILED` / `504 AGENT_TIMEOUT`，原餐食保持不变。
+- 校验失败或 Agent 失败不修改任何数据。
+- 成功返回 `200` 与更新后的完整餐食 DTO（明细按请求顺序，`position` 从 0 重新编号）。
+- 餐食不存在或属于其他会话返回 `404 MEAL_NOT_FOUND`（“餐食不存在”）。
 
 ## 错误格式
 
@@ -165,8 +218,14 @@
 | 400 | `INVALID_JSON` | 请求体不是合法 JSON |
 | 401 | `UNAUTHORIZED` | 缺少、过期或已撤销的会话 |
 | 404 | `NOT_FOUND` | 接口不存在 |
+| 404 | `MEAL_NOT_FOUND` | 餐食不存在或不属于当前会话（`GET/PATCH /api/meals/:id`） |
+| 404 | `DRAFT_NOT_FOUND` | 识别草稿不存在或不属于当前会话 |
+| 409 | `DRAFT_NOT_READY` / `DRAFT_NOT_AVAILABLE` | 草稿仍在识别中或已失效/不可确认 |
+| 410 | `DRAFT_EXPIRED` | 识别草稿已过期 |
 | 413 | `PAYLOAD_TOO_LARGE` | 请求体超过 64KB |
 | 422 | `VALIDATION_ERROR` | 字段校验失败，`fields` 给出定位 |
+| 502 | `AGENT_FAILED` | 文本 Agent 调用失败或返回非法输出；`retryable: true`，不写库 |
+| 504 | `AGENT_TIMEOUT` | 文本 Agent 超时（营养估算 8 秒）；`retryable: true`，不写库 |
 | 500 | `INTERNAL_ERROR` | 未预期错误，日志带同一个 `requestId` |
 
 响应头 `X-Request-Id` 与错误体中的 `requestId` 一致，便于排查。

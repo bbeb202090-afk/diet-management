@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { Client } from "pg";
 import request from "supertest";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -8,9 +9,22 @@ import { beforeAll, describe, expect, it } from "vitest";
 // that process. Nothing here mocks modules; every request is real HTTP and
 // every number is aggregated by PostgreSQL + backend code.
 const base = process.env.TEST_API_BASE ?? "http://127.0.0.1:3001";
+const databaseUrl =
+  process.env.TEST_DATABASE_URL ??
+  "postgresql://postgres@127.0.0.1:55432/diet_test";
 const anchor = "2026-12-09";
 const fixturePath = fileURLToPath(new URL("./fixtures/meal.png", import.meta.url));
 const mealImage = fs.readFileSync(fixturePath);
+
+async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
+  const db = new Client({ connectionString: databaseUrl });
+  await db.connect();
+  try {
+    return await work(db);
+  } finally {
+    await db.end();
+  }
+}
 
 type ApiClient = ReturnType<typeof request.agent>;
 type Period = "week" | "month" | "year";
@@ -290,6 +304,31 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       .expect(201);
     expect(Array.isArray(confirmed.body.items)).toBe(true);
     expect(confirmed.body.items).toHaveLength(2);
+    // 新写入的自定义食物由文本 Agent 估算（Fake 默认按 100g：150 kcal 等）。
+    const confirmedSoup = confirmed.body.items.find(
+      (item: { foodName: string }) => item.foodName === "神秘汤",
+    );
+    expect(confirmedSoup).toMatchObject({
+      nutritionSource: "text_agent",
+      energyKcal: 150,
+      proteinG: 8,
+      carbsG: 15,
+      fatG: 6,
+    });
+    // 为了继续覆盖“历史遗留的未知营养缺口”，把这条已确认的明细改成旧版
+    // 的 NULL 快照（数据库 CHECK 约束允许 nutrition_source 与四项营养全空）。
+    await withDb(async (db) => {
+      await db.query(
+        `UPDATE diet.meal_items
+            SET nutrition_source = NULL,
+                energy_kcal = NULL,
+                protein_g = NULL,
+                carbs_g = NULL,
+                fat_g = NULL
+          WHERE meal_id = $1 AND food_name = '神秘汤'`,
+        [confirmed.body.id],
+      );
+    });
 
     // ---- Alice：未确认草稿（不得计入报告） ----
     const unconfirmed = await uploadDraft(alice, "report-unconfirmed.png");
@@ -370,7 +409,7 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
     });
   });
 
-  it("拍照确认的文字份量记录：缺少克数和食物库营养时保持 NULL，不当作 0", async () => {
+  it("历史遗留的未知营养明细：读取时保持 NULL，报告中单独计入未知而不当作 0", async () => {
     const res = await alice
       .get("/api/meals")
       .query({ date: "2026-12-10" })
@@ -506,11 +545,13 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
 
   it("week 采用用户时区的半开区间 [周一 00:00, 下周一 00:00)", async () => {
     const client = await newSession();
+    const foods = await fetchFoods();
+    // 用食物库条目聚焦时间边界，不依赖文本 Agent 对自定义食物的估值。
     const customMeal = (mealType: "breakfast" | "lunch" | "dinner", eatenAt: string) =>
       addMeal(client, {
         mealType,
         eatenAt,
-        items: [{ name: "边界测试餐", portionNote: "一份" }],
+        items: [foodItem(foods, "米饭", 100)],
       });
 
     // 上周日最后一秒 -> 不在本周
@@ -555,13 +596,13 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
     expect(week.metrics.completeDays).toBe(0);
     expect(week.metrics.partialDays).toBe(2);
     expect(week.metrics.itemCount).toBe(2);
-    expect(week.metrics.itemsWithKnownEnergy).toBe(0);
-    expect(week.metrics.itemsWithUnknownEnergy).toBe(2);
-    // 全部未知：合计保持 null，不把未知当作 0。
-    expect(week.metrics.energyKcalKnown).toBeNull();
-    expect(week.metrics.proteinGKnown).toBeNull();
-    expect(week.metrics.carbsGKnown).toBeNull();
-    expect(week.metrics.fatGKnown).toBeNull();
+    expect(week.metrics.itemsWithKnownEnergy).toBe(2);
+    expect(week.metrics.itemsWithUnknownEnergy).toBe(0);
+    // 两餐各 100g 米饭：116 × 2 = 232 kcal，蛋白 2.6 × 2 = 5.2g。
+    expect(week.metrics.energyKcalKnown).toBe(232);
+    expect(week.metrics.proteinGKnown).toBe(5.2);
+    expect(week.metrics.carbsGKnown).toBe(51.8);
+    expect(week.metrics.fatGKnown).toBe(0.6);
     expect(week.habits.evidence.recordedDates).toEqual([
       "2026-12-07",
       "2026-12-13",
@@ -594,17 +635,18 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
 
   it("同一天两餐、三次运动：联合报告分别汇总，不因餐食与运动组合产生重复计数", async () => {
     const client = await newSession();
+    const foods = await fetchFoods();
     const day = "2026-12-08";
 
     await addMeal(client, {
       mealType: "breakfast",
       eatenAt: `${day}T08:00:00+08:00`,
-      items: [{ name: "联合早餐", portionNote: "一份" }],
+      items: [foodItem(foods, "米饭", 100)],
     });
     await addMeal(client, {
       mealType: "lunch",
       eatenAt: `${day}T12:00:00+08:00`,
-      items: [{ name: "联合午餐", portionNote: "一份" }],
+      items: [foodItem(foods, "米饭", 100)],
     });
     await addActivity(client, {
       activityType: "brisk_walking",
@@ -638,10 +680,10 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
         completeDays: 0,
         partialDays: 1,
         itemCount: 2,
-        itemsWithKnownEnergy: 0,
-        itemsWithUnknownEnergy: 2,
-        nutritionCoveragePct: 0,
-        energyKcalKnown: null,
+        itemsWithKnownEnergy: 2,
+        itemsWithUnknownEnergy: 0,
+        nutritionCoveragePct: 100,
+        energyKcalKnown: 232,
         activitySessions: 3,
         activityMinutes: 90,
         activityDays: 1,
@@ -651,8 +693,8 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
         mealCount: 2,
         recordedDays: 1,
         itemCount: 2,
-        nutritionCoveragePct: 0,
-        energyKcalKnown: null,
+        nutritionCoveragePct: 100,
+        energyKcalKnown: 232,
       });
       expect(report.activity).toEqual({
         activitySessions: 3,
@@ -676,10 +718,11 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
 
   it("只有饮食记录时：联合报告正常生成，运动统计为 0 且消耗保持 NULL", async () => {
     const client = await newSession();
+    const foods = await fetchFoods();
     await addMeal(client, {
       mealType: "breakfast",
       eatenAt: "2026-12-09T08:00:00+08:00",
-      items: [{ name: "只有饮食", portionNote: "一份" }],
+      items: [foodItem(foods, "米饭", 100)],
     });
 
     const report = await getReport(client, "week", anchor);
@@ -690,7 +733,9 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
       completeDays: 0,
       partialDays: 1,
       itemCount: 1,
-      itemsWithUnknownEnergy: 1,
+      itemsWithKnownEnergy: 1,
+      itemsWithUnknownEnergy: 0,
+      energyKcalKnown: 116,
       activitySessions: 0,
       activityMinutes: 0,
       activityDays: 0,

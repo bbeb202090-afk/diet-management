@@ -8,6 +8,12 @@ import {
   type WeeklyPlanAgentOutput,
 } from "../domain/concern";
 import {
+  FOOD_NUTRITION_PROMPT_VERSION,
+  round2,
+  type FoodNutritionAgentInput,
+  type FoodNutritionAgentOutput,
+} from "../domain/meal";
+import {
   REPORT_DISCLAIMER,
   type ReportAgentInput,
   type ReportNarrativeOutput,
@@ -322,10 +328,62 @@ function fakeWeeklyPlan(input: WeeklyPlanAgentInput): WeeklyPlanAgentOutput {
 }
 
 /**
- * Deterministic stand-in for the shared text-model client. Both phase 4 tasks
- * go through `generate()`; the task decides which structured output is
- * returned. The test signal header lets API tests simulate failure/timeout
- * without any external call.
+ * Deterministic per-100g nutrition table for the fake nutrition estimator.
+ * Values are rough common-food references; the first matching keyword wins,
+ * otherwise DEFAULT_FOOD_NUTRITION is used.
+ */
+const FAKE_FOOD_NUTRITION_PER_100G: Array<{
+  keywords: string[];
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}> = [
+  { keywords: ["米饭"], kcal: 116, protein: 2.6, carbs: 25.9, fat: 0.3 },
+  { keywords: ["米线", "米粉", "过桥米线"], kcal: 110, protein: 2.2, carbs: 24.5, fat: 0.4 },
+  { keywords: ["番茄炒蛋"], kcal: 85, protein: 4.8, carbs: 3.9, fat: 5.6 },
+  { keywords: ["苹果"], kcal: 52, protein: 0.3, carbs: 13.8, fat: 0.2 },
+  { keywords: ["鸡胸肉"], kcal: 133, protein: 24.6, carbs: 0, fat: 2.5 },
+  { keywords: ["鸡蛋"], kcal: 144, protein: 13.3, carbs: 2.8, fat: 8.8 },
+  { keywords: ["牛奶"], kcal: 54, protein: 3.0, carbs: 3.4, fat: 3.2 },
+  { keywords: ["面条"], kcal: 110, protein: 3.5, carbs: 22.5, fat: 0.8 },
+  { keywords: ["香蕉"], kcal: 93, protein: 1.4, carbs: 22.0, fat: 0.2 },
+];
+
+const DEFAULT_FOOD_NUTRITION = {
+  kcal: 150,
+  protein: 8,
+  carbs: 15,
+  fat: 6,
+};
+
+function fakeFoodNutrition(
+  input: FoodNutritionAgentInput,
+): FoodNutritionAgentOutput {
+  const name = input.foodName.trim();
+  const per100g =
+    FAKE_FOOD_NUTRITION_PER_100G.find((entry) =>
+      entry.keywords.some((keyword) => name.includes(keyword)),
+    ) ?? DEFAULT_FOOD_NUTRITION;
+  // Without grams the fake estimates a standard 100g portion; tests rely on
+  // this deterministic fallback for portionNote-only items.
+  const grams = input.portionGrams ?? 100;
+  const factor = grams / 100;
+
+  return {
+    schemaVersion: FOOD_NUTRITION_PROMPT_VERSION,
+    energyKcal: round2(per100g.kcal * factor),
+    proteinG: round2(per100g.protein * factor),
+    carbsG: round2(per100g.carbs * factor),
+    fatG: round2(per100g.fat * factor),
+  };
+}
+
+/**
+ * Deterministic stand-in for the shared text-model client. Concern analysis,
+ * weekly plan and food nutrition estimation go through `generate()`; the task
+ * decides which structured output is returned. The test signal header lets
+ * API tests simulate failure/timeout without any external call.
  */
 export class FakeTextAgent implements TextAgent {
   readonly modelName = "fake-text-v1";
@@ -342,6 +400,16 @@ export class FakeTextAgent implements TextAgent {
         throw new AgentTimeoutError("concern");
       }
       return fakeConcernAnalysis(request.input);
+    }
+
+    if (request.task === "food_nutrition") {
+      if (request.testSignal === "fail") {
+        throw new AgentFailureError("nutrition", "模拟营养估算 Agent 失败");
+      }
+      if (request.testSignal === "timeout") {
+        throw new AgentTimeoutError("nutrition");
+      }
+      return fakeFoodNutrition(request.input);
     }
 
     if (request.testSignal === "fail") {

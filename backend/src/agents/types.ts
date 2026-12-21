@@ -3,12 +3,13 @@ import type {
   ConcernAnalysisAgentInput,
   WeeklyPlanAgentInput,
 } from "../domain/concern";
+import type { FoodNutritionAgentInput } from "../domain/meal";
 import type {
   ReportAgentInput,
   ReportNarrativeOutput,
 } from "../domain/report";
 
-export type AgentName = "vision" | "report" | "concern" | "plan";
+export type AgentName = "vision" | "report" | "concern" | "plan" | "nutrition";
 
 export class AgentTimeoutError extends Error {
   constructor(readonly agent: AgentName) {
@@ -53,11 +54,11 @@ export interface ReportAgent {
 }
 
 /**
- * Shared text-model client used by phase 4. Concern analysis and weekly plan
- * generation are two independent tasks on top of the same client: each call
- * carries its own prompt version, system prompt and structured input. The
- * caller validates the raw output with the task-specific strict zod schema
- * before anything is persisted.
+ * Shared text-model client. Concern analysis, weekly plan generation and food
+ * nutrition estimation are independent tasks on top of the same client: each
+ * call carries its own prompt version, system prompt and structured input.
+ * The caller validates the raw output with the task-specific strict zod
+ * schema before anything is persisted.
  */
 export type TextAgentRequest =
   | {
@@ -73,6 +74,14 @@ export type TextAgentRequest =
       promptVersion: string;
       systemPrompt: string;
       input: WeeklyPlanAgentInput;
+      /** Only read by the fake test double (for deterministic failure tests). */
+      testSignal?: string;
+    }
+  | {
+      task: "food_nutrition";
+      promptVersion: string;
+      systemPrompt: string;
+      input: FoodNutritionAgentInput;
       /** Only read by the fake test double (for deterministic failure tests). */
       testSignal?: string;
     };

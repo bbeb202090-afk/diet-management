@@ -18,6 +18,16 @@ const mealImage = fs.readFileSync(fixturePath);
 
 type ApiClient = ReturnType<typeof request.agent>;
 
+async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
+  const db = new Client({ connectionString: databaseUrl });
+  await db.connect();
+  try {
+    return await work(db);
+  } finally {
+    await db.end();
+  }
+}
+
 async function newSession(): Promise<ApiClient> {
   const client = request.agent(base);
   const res = await client.post("/api/session").send({});
@@ -274,6 +284,160 @@ describe("拍照记餐草稿 HTTP 接口（固定测试图片 + 固定 Agent）"
     expect(retried.body.status).toBe("ready");
     expect(retried.body.candidates).toHaveLength(2);
     expect(await listMeals(client)).toHaveLength(before.length);
+  });
+
+  it("确认草稿含未匹配食物时由 Fake 文本 Agent 估算；Agent 失败/超时不写库且草稿可重试", async () => {
+    const client = await newSession();
+    const draft = (await createDraft(client).expect(201)).body;
+    const rice = draft.candidates[0];
+    const payload = {
+      mealType: "lunch",
+      eatenAt,
+      items: [
+        {
+          candidateId: rice.candidateId,
+          foodId: rice.match.foodId,
+          name: rice.name,
+          portionGrams: 120,
+          cookingStyle: "normal",
+        },
+        // 未匹配食物库的自定义明细：旧版营养为 NULL，现在必须走文本 Agent。
+        { name: "米线", portionGrams: 120 },
+      ],
+    };
+
+    const failed = await client
+      .post(`/api/meal-drafts/${draft.id}/confirm`)
+      .set("x-test-text", "fail")
+      .send(payload)
+      .expect(502);
+    expect(failed.body.error.code).toBe("AGENT_FAILED");
+    expect(failed.body.error.retryable).toBe(true);
+    expect(await listMeals(client)).toHaveLength(0);
+    const stillReady = await client
+      .get(`/api/meal-drafts/${draft.id}`)
+      .expect(200);
+    expect(stillReady.body.status).toBe("ready");
+
+    const timedOut = await client
+      .post(`/api/meal-drafts/${draft.id}/confirm`)
+      .set("x-test-text", "timeout")
+      .send(payload)
+      .expect(504);
+    expect(timedOut.body.error.code).toBe("AGENT_TIMEOUT");
+    expect(timedOut.body.error.retryable).toBe(true);
+    expect(await listMeals(client)).toHaveLength(0);
+
+    const confirmed = await client
+      .post(`/api/meal-drafts/${draft.id}/confirm`)
+      .send(payload)
+      .expect(201);
+    const savedRice = confirmed.body.items.find(
+      (item: { foodName: string }) => item.foodName === "米饭",
+    );
+    expect(savedRice).toMatchObject({
+      nutritionSource: "food_reference",
+      energyKcal: 139.2,
+    });
+    const savedNoodles = confirmed.body.items.find(
+      (item: { foodName: string }) => item.foodName === "米线",
+    );
+    expect(savedNoodles).toMatchObject({
+      foodId: null,
+      portionGrams: 120,
+      nutritionSource: "text_agent",
+      energyKcal: 132,
+      proteinG: 2.64,
+      carbsG: 29.4,
+      fatG: 0.48,
+    });
+    expect(await listMeals(client)).toHaveLength(1);
+  });
+
+  it("修改拍照确认的餐食：保持 source/recognition_draft_id，并按 foodId 原地保留照片元数据", async () => {
+    const client = await newSession();
+    const draft = (await createDraft(client).expect(201)).body;
+    const confirmed = await client
+      .post(`/api/meal-drafts/${draft.id}/confirm`)
+      .send(draftConfirmBody(draft, 120))
+      .expect(201);
+    const mealId = confirmed.body.id as string;
+    const originalRice = (confirmed.body.items as Array<Record<string, unknown>>).find(
+      (item) => item.foodName === "米饭",
+    );
+    expect(originalRice).toBeTruthy();
+    const riceFoodId = originalRice!.foodId as string;
+
+    // 修改：米饭改为 100g（不带明细 id，靠同 foodId 匹配原行），删除番茄炒蛋，
+    // 新增一条自定义食物。
+    const patched = await client
+      .patch(`/api/meals/${mealId}`)
+      .send({
+        mealType: "dinner",
+        eatenAt: `${date}T18:30:00+08:00`,
+        items: [
+          { foodId: riceFoodId, name: "米饭", portionGrams: 100 },
+          { name: "米线", portionGrams: 120 },
+        ],
+      })
+      .expect(200);
+
+    expect(patched.body.mealType).toBe("dinner");
+    const patchedRice = (patched.body.items as Array<Record<string, unknown>>).find(
+      (item) => item.foodName === "米饭",
+    );
+    expect(patchedRice).toMatchObject({
+      id: originalRice!.id,
+      foodId: riceFoodId,
+      portionGrams: 100,
+      nutritionSource: "food_reference",
+      energyKcal: 116,
+    });
+    const patchedNoodles = (patched.body.items as Array<Record<string, unknown>>).find(
+      (item) => item.foodName === "米线",
+    );
+    expect(patchedNoodles).toMatchObject({
+      foodId: null,
+      nutritionSource: "text_agent",
+      energyKcal: 132,
+    });
+    expect(patched.body.items).toHaveLength(2);
+
+    await withDb(async (db) => {
+      const meal = await db.query(
+        `SELECT source, recognition_draft_id
+           FROM diet.meal_logs
+          WHERE id = $1`,
+        [mealId],
+      );
+      expect(meal.rows).toHaveLength(1);
+      expect(meal.rows[0].source).toBe("photo");
+      expect(meal.rows[0].recognition_draft_id).toBe(draft.id);
+
+      const items = await db.query(
+        `SELECT id, food_name, cooking_style, source_candidate_id
+           FROM diet.meal_items
+          WHERE meal_id = $1
+          ORDER BY position ASC`,
+        [mealId],
+      );
+      expect(items.rows).toHaveLength(2);
+      const dbRice = items.rows.find((row) => row.food_name === "米饭");
+      expect(dbRice).toMatchObject({
+        id: originalRice!.id,
+        cooking_style: "normal",
+        source_candidate_id: "c1",
+      });
+    });
+
+    // 草稿保持已确认，仍关联修改后的这餐。
+    const afterDraft = await client
+      .get(`/api/meal-drafts/${draft.id}`)
+      .expect(200);
+    expect(afterDraft.body.status).toBe("confirmed");
+    const afterMeals = await listMeals(client, date);
+    expect(afterMeals).toHaveLength(1);
+    expect(afterMeals[0]!.id).toBe(mealId);
   });
 
   it("确认请求夹带营养字段会被 422 拒绝，草稿与餐食都不变", async () => {

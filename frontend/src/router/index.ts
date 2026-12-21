@@ -4,6 +4,7 @@ import ConcernDetailView from "../views/ConcernDetailView.vue";
 import ConcernPlanView from "../views/ConcernPlanView.vue";
 import ConcernsView from "../views/ConcernsView.vue";
 import HomeView from "../views/HomeView.vue";
+import MealEditView from "../views/MealEditView.vue";
 import MealNewView from "../views/MealNewView.vue";
 import MealsView from "../views/MealsView.vue";
 import ReportsView from "../views/ReportsView.vue";
@@ -31,6 +32,12 @@ const router = createRouter({
       name: "meal-new",
       component: MealNewView,
       meta: { title: "记一餐" },
+    },
+    {
+      path: "/meals/:id/edit",
+      name: "meal-edit",
+      component: MealEditView,
+      meta: { title: "修改餐食" },
     },
     {
       path: "/activities",

@@ -720,6 +720,21 @@ a:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+.meal-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.meal-edit-link {
+  padding: 4px 2px;
+  font-size: 13px;
+}
+
+.home-recent .meal-foot {
+  margin-top: 10px;
+}
+
 /* Photo meal draft card */
 
 .photo-card {

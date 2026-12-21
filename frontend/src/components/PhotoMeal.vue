@@ -129,13 +129,13 @@ function matchSummary(candidate: DraftCandidate): string {
   if (match.status === "matched" && match.foodName) {
     const kcal = match.nutritionPer100g?.kcal;
     return kcal === null || kcal === undefined
-      ? `已匹配食物库：${match.foodName}（营养未知）`
+      ? `已匹配食物库：${match.foodName}（营养待估算）`
       : `已匹配食物库：${match.foodName}（约 ${Math.round(kcal)} 千卡/100g）`;
   }
   if (match.status === "ambiguous") {
-    return "食物库有多个相近匹配，将按自定义食物保存，营养保持未知";
+    return "食物库有多个相近匹配，将按自定义食物保存，营养由文本 Agent 估算";
   }
-  return "未匹配到食物库，将按自定义食物保存，营养保持未知";
+  return "未匹配到食物库，将按自定义食物保存，营养由文本 Agent 估算";
 }
 
 function applyUploadError(error: unknown): void {

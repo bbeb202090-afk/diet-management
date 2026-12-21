@@ -11,7 +11,7 @@ import { activitiesRouter } from "./routes/activities";
 import { createConcernsRouter } from "./routes/concerns";
 import { foodsRouter } from "./routes/foods";
 import { createMealDraftsRouter } from "./routes/meal-drafts";
-import { mealsRouter } from "./routes/meals";
+import { createMealsRouter } from "./routes/meals";
 import { createReportsRouter } from "./routes/reports";
 import { sessionRouter } from "./routes/session";
 import { createWeeklyPlansRouter } from "./routes/weekly-plans";
@@ -58,7 +58,7 @@ export function createApp(
 
   app.use("/api/session", sessionRouter);
   app.use("/api/foods", foodsRouter);
-  app.use("/api/meals", mealsRouter);
+  app.use("/api/meals", createMealsRouter(deps));
   app.use("/api/activities", activitiesRouter);
   app.use("/api/meal-drafts", createMealDraftsRouter(deps));
   app.use("/api/reports", createReportsRouter(deps));

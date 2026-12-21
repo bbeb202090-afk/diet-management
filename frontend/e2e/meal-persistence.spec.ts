@@ -36,14 +36,27 @@ test('首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新后
   await expect(recordedFood).toBeVisible();
   await expect(page.getByText(/^120\s*克$/)).toBeVisible();
 
+  // 自定义食物不再显示“热量未知”：Fake 文本 Agent 命中“米饭”关键字，
+  // 116 kcal/100g × 1.2 = 139.2 -> 卡片取整 139 千卡，蛋白 3.12g。
+  const mealCard = page.locator('article.meal-card').filter({ hasText: foodName });
+  await expect(mealCard).toHaveCount(1);
+  await expect(mealCard.locator('.meal-energy')).toHaveText('139 千卡');
+  const itemMeta = mealCard.locator('.meal-item-meta');
+  await expect(itemMeta).toContainText('139 千卡');
+  await expect(itemMeta).toContainText('蛋白 3.12g');
+  await expect(mealCard.getByText('热量未知')).toHaveCount(0);
+
   // 刷新后 URL 的日期上下文和新记录都还在。
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/meals\\?date=${entryDate}$`));
   await expect(page.locator('.meals-page .date-input')).toHaveValue(entryDate!);
   await expect(recordedFood).toBeVisible();
   await expect(page.getByText(/^120\s*克$/)).toBeVisible();
+  await expect(
+    page.locator('article.meal-card').filter({ hasText: foodName }).locator('.meal-energy'),
+  ).toHaveText('139 千卡');
 
-  // 首页统计读取真实数据：这条自定义食物营养未知，热量和蛋白质显示「—」。
+  // 首页统计读取真实数据：文本 Agent 的估值已计入今日已知热量与蛋白质。
   await page.getByRole('navigation', { name: '侧边导航' })
     .getByRole('link', { name: /今日概览/ })
     .click();
@@ -51,11 +64,12 @@ test('首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新后
   await expect(page.locator('.home-page .stats-grid')).toBeVisible();
   const recentMeal = page.locator('.home-recent');
   await expect(recentMeal.locator('article.meal-card')).toContainText(foodName);
-  await expect(
-    page.locator('.stat-card').filter({ hasText: '已知热量' }).locator('.stat-value'),
-  ).toHaveText('—');
-  await expect(
-    page.locator('.stat-card').filter({ hasText: '蛋白质' }).locator('.stat-value'),
-  ).toHaveText('—');
-  await expect(page.locator('.unknown-note')).toContainText('未计入热量汇总');
+  const energyCard = page.locator('.stat-card').filter({ hasText: '已知热量' });
+  await expect(energyCard.locator('.stat-value')).toContainText('139');
+  await expect(energyCard.locator('.stat-value')).toContainText('kcal');
+  const proteinCard = page.locator('.stat-card').filter({ hasText: '蛋白质' });
+  await expect(proteinCard.locator('.stat-value')).toContainText('3.1');
+  await expect(proteinCard.locator('.stat-value')).toContainText('g');
+  // 新数据都有估值，不再出现历史遗留的未知提示。
+  await expect(page.locator('.unknown-note')).toHaveCount(0);
 });
