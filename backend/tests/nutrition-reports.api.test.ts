@@ -67,6 +67,17 @@ type DietStats = Omit<
   | "activityEnergyKcalKnown"
 >;
 
+type DailyPoint = {
+  date: string;
+  mealCount: number;
+  itemCount: number;
+  itemsWithKnownEnergy: number;
+  itemsWithUnknownEnergy: number;
+  energyKcalKnown: number | null;
+  activitySessions: number;
+  activityMinutes: number;
+};
+
 type ReportBody = {
   period: Period;
   range: { start: string; end: string; timeZone: string };
@@ -86,6 +97,7 @@ type ReportBody = {
       activityDates: string[];
     };
   };
+  daily: DailyPoint[];
   narrative: {
     status: string;
     headline: string;
@@ -407,6 +419,93 @@ describe("周/月/年营养报告 HTTP 接口（真实聚合 + 固定报告 Agen
         activityDates: ["2026-12-07"],
       },
     });
+  });
+
+  it("daily：按本地日补齐整个区间，区分无记录、热量未知与已知热量", async () => {
+    const week = await getReport(alice, "week", anchor);
+    expect(week.daily.map((day) => day.date)).toEqual([
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13",
+    ]);
+    // 12-07：苹果 200g(104) + 鸡胸肉 100g(133) + 米饭 100g(116) = 353；
+    // 同日三次运动 30 + 20 + 40 = 90 分钟。
+    expect(week.daily[0]).toEqual({
+      date: "2026-12-07",
+      mealCount: 3,
+      itemCount: 3,
+      itemsWithKnownEnergy: 3,
+      itemsWithUnknownEnergy: 0,
+      energyKcalKnown: 353,
+      activitySessions: 3,
+      activityMinutes: 90,
+    });
+    // 12-10：米饭 150g(174) 可计算 + 神秘汤历史 NULL 明细不可计算。
+    expect(week.daily[3]).toEqual({
+      date: "2026-12-10",
+      mealCount: 1,
+      itemCount: 2,
+      itemsWithKnownEnergy: 1,
+      itemsWithUnknownEnergy: 1,
+      energyKcalKnown: 174,
+      activitySessions: 0,
+      activityMinutes: 0,
+    });
+    // 无记录的一天：mealCount 为 0，热量保持 null（未知不等于 0）。
+    expect(week.daily[1]).toEqual({
+      date: "2026-12-08",
+      mealCount: 0,
+      itemCount: 0,
+      itemsWithKnownEnergy: 0,
+      itemsWithUnknownEnergy: 0,
+      energyKcalKnown: null,
+      activitySessions: 0,
+      activityMinutes: 0,
+    });
+
+    const month = await getReport(alice, "month", anchor);
+    expect(month.daily).toHaveLength(31);
+    expect(month.daily[0]!.date).toBe("2026-12-01");
+    expect(month.daily[30]!.date).toBe("2026-12-31");
+    expect(month.daily[2]).toEqual({
+      date: "2026-12-03",
+      mealCount: 1,
+      itemCount: 1,
+      itemsWithKnownEnergy: 1,
+      itemsWithUnknownEnergy: 0,
+      energyKcalKnown: 116,
+      activitySessions: 0,
+      activityMinutes: 0,
+    });
+    // 每日合计与区间合计一致，且 11-30 的餐食不进入 12 月 daily。
+    const dailyEnergy = month.daily.reduce(
+      (sum, day) => sum + (day.energyKcalKnown ?? 0),
+      0,
+    );
+    expect(dailyEnergy).toBe(month.metrics.energyKcalKnown);
+    expect(month.metrics.energyKcalKnown).toBe(643);
+    expect(
+      month.daily.reduce((sum, day) => sum + day.activityMinutes, 0),
+    ).toBe(month.activity.activityMinutes);
+    expect(month.daily.some((day) => day.date === "2026-11-30")).toBe(false);
+
+    // 整个区间无记录时仍返回完整日期轴，所有天都是无记录且热量 null。
+    const fresh = await newSession();
+    const emptyWeek = await getReport(fresh, "week", anchor);
+    expect(emptyWeek.empty).toBe(true);
+    expect(emptyWeek.daily).toHaveLength(7);
+    expect(
+      emptyWeek.daily.every(
+        (day) =>
+          day.mealCount === 0 &&
+          day.energyKcalKnown === null &&
+          day.activityMinutes === 0,
+      ),
+    ).toBe(true);
   });
 
   it("历史遗留的未知营养明细：读取时保持 NULL，报告中单独计入未知而不当作 0", async () => {

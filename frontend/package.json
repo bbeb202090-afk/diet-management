@@ -12,7 +12,9 @@
     "test:e2e:photo": "playwright test e2e/photo-meal.spec.ts"
   },
   "dependencies": {
+    "echarts": "^6.1.0",
     "vue": "^3.5.47",
+    "vue-echarts": "^8.4.0",
     "vue-router": "^4.6.5"
   },
   "devDependencies": {

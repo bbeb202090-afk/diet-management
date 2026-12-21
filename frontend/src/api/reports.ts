@@ -42,6 +42,22 @@ export type ReportNarrative = {
   disclaimer: string;
 };
 
+/**
+ * One local calendar day inside the report range. `energyKcalKnown` is null
+ * when no item has usable energy (unknown, never 0); a day with no meals is
+ * distinguished by `mealCount === 0`.
+ */
+export type ReportDailyPoint = {
+  date: string;
+  mealCount: number;
+  itemCount: number;
+  itemsWithKnownEnergy: number;
+  itemsWithUnknownEnergy: number;
+  energyKcalKnown: number | null;
+  activitySessions: number;
+  activityMinutes: number;
+};
+
 export type ReportResponse = {
   period: ReportPeriod;
   range: {
@@ -64,6 +80,8 @@ export type ReportResponse = {
       activityDates: string[];
     };
   };
+  /** Every local day in [range.start, range.end), chronological. */
+  daily: ReportDailyPoint[];
   narrative: ReportNarrative;
 };
 

@@ -7,6 +7,7 @@ import {
   REPORT_DISCLAIMER,
   reportNarrativeOutputSchema,
   type ReportActivityStats,
+  type ReportDailyPoint,
   type ReportDietStats,
   type ReportHabits,
   type ReportMetrics,
@@ -129,7 +130,18 @@ type ReportAggregation = {
   habits: ReportHabits;
   diet: ReportDietStats;
   activity: ReportActivityStats;
+  daily: ReportDailyPoint[];
   empty: boolean;
+};
+
+type DailyAccumulator = {
+  mealCount: number;
+  itemCount: number;
+  itemsWithKnownEnergy: number;
+  itemsWithUnknownEnergy: number;
+  energySum: number;
+  activitySessions: number;
+  activityMinutes: number;
 };
 
 function buildDietStats(metrics: ReportMetrics): ReportDietStats {
@@ -222,6 +234,34 @@ export async function computeReportAggregation(
   const recordedDates = new Set<string>();
   const activityDates = new Set<string>();
 
+  // Seed every local day in the half-open range so week/month charts always
+  // have the same date axis even for days without any record.
+  const dailyMap = new Map<string, DailyAccumulator>();
+  const startDay = DateTime.fromISO(range.startDate, {
+    zone: range.timeZone,
+  }).startOf("day");
+  const endDay = DateTime.fromISO(range.endDate, {
+    zone: range.timeZone,
+  }).startOf("day");
+  for (
+    let cursor = startDay;
+    cursor.isValid && cursor < endDay;
+    cursor = cursor.plus({ days: 1 })
+  ) {
+    const iso = cursor.toISODate();
+    if (iso) {
+      dailyMap.set(iso, {
+        mealCount: 0,
+        itemCount: 0,
+        itemsWithKnownEnergy: 0,
+        itemsWithUnknownEnergy: 0,
+        energySum: 0,
+        activitySessions: 0,
+        activityMinutes: 0,
+      });
+    }
+  }
+
   let itemCount = 0;
   let itemsWithKnownEnergy = 0;
   let itemsWithUnknownEnergy = 0;
@@ -254,15 +294,29 @@ export async function computeReportAggregation(
     const types = mealTypesByDate.get(localDate) ?? new Set<string>();
     types.add(meal.meal_type);
     mealTypesByDate.set(localDate, types);
+    const day = dailyMap.get(localDate);
+    if (day) {
+      day.mealCount += 1;
+    }
 
     for (const item of meal.meal_items) {
       itemCount += 1;
       const energy = numericToNumber(item.energy_kcal);
       if (energy === null) {
         itemsWithUnknownEnergy += 1;
+        if (day) {
+          day.itemsWithUnknownEnergy += 1;
+        }
       } else {
         itemsWithKnownEnergy += 1;
         energySum += energy;
+        if (day) {
+          day.itemsWithKnownEnergy += 1;
+          day.energySum += energy;
+        }
+      }
+      if (day) {
+        day.itemCount += 1;
       }
       const protein = numericToNumber(item.protein_g);
       if (protein !== null) {
@@ -312,6 +366,11 @@ export async function computeReportAggregation(
     }).toISODate();
     if (localDate) {
       activityDates.add(localDate);
+      const day = dailyMap.get(localDate);
+      if (day) {
+        day.activitySessions += 1;
+        day.activityMinutes += activity.duration_minutes;
+      }
     }
     const energy = numericToNumber(activity.estimated_energy_kcal);
     if (energy !== null) {
@@ -358,11 +417,26 @@ export async function computeReportAggregation(
     },
   };
 
+  const daily: ReportDailyPoint[] = [...dailyMap.entries()].map(
+    ([date, day]) => ({
+      date,
+      mealCount: day.mealCount,
+      itemCount: day.itemCount,
+      itemsWithKnownEnergy: day.itemsWithKnownEnergy,
+      itemsWithUnknownEnergy: day.itemsWithUnknownEnergy,
+      energyKcalKnown:
+        day.itemsWithKnownEnergy > 0 ? round2(day.energySum) : null,
+      activitySessions: day.activitySessions,
+      activityMinutes: day.activityMinutes,
+    }),
+  );
+
   return {
     metrics,
     habits,
     diet: buildDietStats(metrics),
     activity: buildActivityStats(metrics),
+    daily,
     empty: meals.length === 0 && activities.length === 0,
   };
 }
@@ -462,7 +536,7 @@ export async function getReport(
   }
 
   const range = getReportRange(query.period, anchor, userTimeZone);
-  const { metrics, habits, diet, activity, empty } =
+  const { metrics, habits, diet, activity, daily, empty } =
     await computeReportAggregation(userId, range);
   const narrative = await buildNarrative(
     query.period,
@@ -487,6 +561,7 @@ export async function getReport(
     activity,
     metrics,
     habits,
+    daily,
     narrative,
   };
 }

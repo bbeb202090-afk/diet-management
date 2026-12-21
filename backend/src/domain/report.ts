@@ -84,6 +84,23 @@ export type ReportActivityStats = {
   activityEnergyKcalKnown: number | null;
 };
 
+/**
+ * One local calendar day inside the report range. Days without any record are
+ * still present so charts can align every day on the same x axis; a day with
+ * meals whose items all lack energy keeps `energyKcalKnown = null` (unknown,
+ * never 0) and is distinguished from a day with no meals by `mealCount`.
+ */
+export type ReportDailyPoint = {
+  date: string;
+  mealCount: number;
+  itemCount: number;
+  itemsWithKnownEnergy: number;
+  itemsWithUnknownEnergy: number;
+  energyKcalKnown: number | null;
+  activitySessions: number;
+  activityMinutes: number;
+};
+
 export type ReportHabits = {
   recordedDays: number;
   completeDays: number;
@@ -155,6 +172,8 @@ export type ReportResponse = {
   activity: ReportActivityStats;
   metrics: ReportMetrics;
   habits: ReportHabits;
+  /** Every local day in `[range.start, range.end)`, in chronological order. */
+  daily: ReportDailyPoint[];
   narrative: ReportNarrative;
 };
 

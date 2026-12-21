@@ -196,6 +196,128 @@
 - 成功返回 `200` 与更新后的完整餐食 DTO（明细按请求顺序，`position` 从 0 重新编号）。
 - 餐食不存在或属于其他会话返回 `404 MEAL_NOT_FOUND`（“餐食不存在”）。
 
+## 报告
+
+### `GET /api/reports?period=week|month|year&anchor=YYYY-MM-DD`
+
+需要有效会话。返回当前会话用户在指定时段的饮食运动联合报告。
+
+- `period` 必填：`week`（周一起始 7 天）、`month`（自然月）、`year`（自然年）；其他值返回 422（字段 `period`）。
+- `anchor` 可选：时段内的任意本地日期，格式 `YYYY-MM-DD`；缺省为会话用户时区的今天，格式非法返回 422（字段 `anchor`）。
+- 区间按会话用户的 `timeZone` 计算；响应 `range.start` / `range.end` 为半开区间 `[start, end)` 的本地日期字符串（例如周报 2026-12-07 至 2026-12-14）。
+- `empty` 为 `true` 表示整个时段既没有已确认餐食也没有运动记录；此时 `narrative.status = "empty"`，不调用报告文字 Agent。草稿永远不会被计入。
+- `diet` / `activity` 为分开聚合的两组统计；`metrics` 是合并后的扁平视图（保留旧字段兼容，字段为 `diet` 的全部字段加 `activitySessions`、`activityMinutes`、`activityDays`、`activityEnergyKcalKnown`）；`habits` 含 `evidence` 日期数组。
+- `narrative` 是报告文字解读，`status` 为 `ok | unavailable | empty`；Agent 失败或超时时仍返回 200 和全部统计，只把 `status` 置为 `unavailable`。
+- `daily` 为区间内**每个本地日**按时间升序的按日聚合（周 7 条、月 28–31 条、年 365/366 条）；没有记录或只有运动的日期也会以零值/`null` 出现，供前端两张图表共用同一条日期轴。
+- `daily` 不改变 `diet`、`activity`、`metrics`、`habits`，也不传给报告文字 Agent（`ReportAgentInput` 未改）。
+
+`daily` 每项字段（`ReportDailyPoint`）：
+
+| 字段 | 说明 |
+|---|---|
+| `date` | 本地日期 `YYYY-MM-DD` |
+| `mealCount` | 当天已确认餐次数；`0` 表示当天没有饮食记录 |
+| `itemCount` | 当天全部食物明细条数 |
+| `itemsWithKnownEnergy` | 当天 `energy_kcal` 非空的明细条数 |
+| `itemsWithUnknownEnergy` | 当天 `energy_kcal` 为空的明细条数（历史遗留未知明细） |
+| `energyKcalKnown` | 仅已知明细的热量合计（四舍五入两位小数）；`null` 表示没有可计算的明细（当天无餐或全部明细热量未知），**不按 0 计** |
+| `activitySessions` | 当天运动次数 |
+| `activityMinutes` | 当天运动累计分钟数 |
+
+三种“没有热量”的情况可用 `mealCount` / `itemCount` / `itemsWithKnownEnergy` / `itemsWithUnknownEnergy` 区分：
+
+- **没有饮食记录**：`mealCount = 0`、`itemCount = 0`、`energyKcalKnown = null`（运动图仍可能有柱）。
+- **有餐但全部明细热量未知**：`mealCount > 0`、`itemCount > 0`、`itemsWithKnownEnergy = 0`、`itemsWithUnknownEnergy = itemCount`、`energyKcalKnown = null`。
+- **有餐且部分明细已知**：`itemsWithKnownEnergy > 0`、`itemsWithUnknownEnergy > 0`、`energyKcalKnown` 只合计已知明细的热量。
+
+示例（`GET /api/reports?period=week&anchor=2026-12-09`，`Asia/Shanghai`；文字解读为示意）：
+
+```json
+{
+  "period": "week",
+  "range": { "start": "2026-12-07", "end": "2026-12-14", "timeZone": "Asia/Shanghai" },
+  "empty": false,
+  "diet": {
+    "mealCount": 5,
+    "mealCountByType": { "breakfast": 2, "lunch": 2, "dinner": 1, "snack": 0 },
+    "recordedDays": 4,
+    "completeDays": 0,
+    "partialDays": 4,
+    "itemCount": 7,
+    "itemsWithKnownEnergy": 4,
+    "itemsWithUnknownEnergy": 3,
+    "nutritionCoveragePct": 57.1,
+    "energyKcalKnown": 912,
+    "proteinGKnown": 38.6,
+    "carbsGKnown": 88.5,
+    "fatGKnown": 24.2,
+    "vegetableDays": 0,
+    "photoMealCount": 0,
+    "manualMealCount": 5
+  },
+  "activity": {
+    "activitySessions": 6,
+    "activityMinutes": 170,
+    "activityDays": 3,
+    "activityEnergyKcalKnown": null
+  },
+  "metrics": {
+    "mealCount": 5,
+    "mealCountByType": { "breakfast": 2, "lunch": 2, "dinner": 1, "snack": 0 },
+    "recordedDays": 4,
+    "completeDays": 0,
+    "partialDays": 4,
+    "itemCount": 7,
+    "itemsWithKnownEnergy": 4,
+    "itemsWithUnknownEnergy": 3,
+    "nutritionCoveragePct": 57.1,
+    "energyKcalKnown": 912,
+    "proteinGKnown": 38.6,
+    "carbsGKnown": 88.5,
+    "fatGKnown": 24.2,
+    "vegetableDays": 0,
+    "photoMealCount": 0,
+    "manualMealCount": 5,
+    "activitySessions": 6,
+    "activityMinutes": 170,
+    "activityDays": 3,
+    "activityEnergyKcalKnown": null
+  },
+  "habits": {
+    "recordedDays": 4,
+    "completeDays": 0,
+    "vegetableDays": 0,
+    "nutritionCoveragePct": 57.1,
+    "activityDays": 3,
+    "evidence": {
+      "recordedDates": ["2026-12-07", "2026-12-09", "2026-12-10", "2026-12-11"],
+      "vegetableDates": [],
+      "activityDates": ["2026-12-07", "2026-12-09", "2026-12-11"]
+    }
+  },
+  "daily": [
+    { "date": "2026-12-07", "mealCount": 1, "itemCount": 1, "itemsWithKnownEnergy": 1, "itemsWithUnknownEnergy": 0, "energyKcalKnown": 353, "activitySessions": 3, "activityMinutes": 90 },
+    { "date": "2026-12-08", "mealCount": 0, "itemCount": 0, "itemsWithKnownEnergy": 0, "itemsWithUnknownEnergy": 0, "energyKcalKnown": null, "activitySessions": 0, "activityMinutes": 0 },
+    { "date": "2026-12-09", "mealCount": 1, "itemCount": 2, "itemsWithKnownEnergy": 1, "itemsWithUnknownEnergy": 1, "energyKcalKnown": 139, "activitySessions": 1, "activityMinutes": 35 },
+    { "date": "2026-12-10", "mealCount": 1, "itemCount": 2, "itemsWithKnownEnergy": 0, "itemsWithUnknownEnergy": 2, "energyKcalKnown": null, "activitySessions": 0, "activityMinutes": 0 },
+    { "date": "2026-12-11", "mealCount": 2, "itemCount": 2, "itemsWithKnownEnergy": 2, "itemsWithUnknownEnergy": 0, "energyKcalKnown": 420, "activitySessions": 2, "activityMinutes": 45 },
+    { "date": "2026-12-12", "mealCount": 0, "itemCount": 0, "itemsWithKnownEnergy": 0, "itemsWithUnknownEnergy": 0, "energyKcalKnown": null, "activitySessions": 0, "activityMinutes": 0 },
+    { "date": "2026-12-13", "mealCount": 0, "itemCount": 0, "itemsWithKnownEnergy": 0, "itemsWithUnknownEnergy": 0, "energyKcalKnown": null, "activitySessions": 0, "activityMinutes": 0 }
+  ],
+  "narrative": {
+    "status": "ok",
+    "headline": "本周记录了 5 餐和 6 次运动，累计运动 170 分钟",
+    "sections": [
+      { "key": "diet", "metricKeys": ["mealCount", "energyKcalKnown", "itemsWithUnknownEnergy"], "text": "……" }
+    ],
+    "caveats": ["有 3 条明细没有可用热量数据，热量合计只代表已知部分。"],
+    "disclaimer": "仅用于饮食记录回顾，不构成医疗建议。"
+  }
+}
+```
+
+> 说明：新写入的 API 餐食会由食物库或文本 Agent 给出营养，不再产生热量未知的明细；上例中 12-09 的部分未知与 12-10 的全未知用于展示历史遗留（`nutrition_source = NULL`）明细的区分方式。`diet` 统计里的 `energyKcalKnown = 912` 为 353 + 139 + 420 之和，`nutritionCoveragePct = 57.1` 为 4 / 7。
+
 ## 错误格式
 
 所有错误统一为：

@@ -6,6 +6,7 @@ import {
   type ReportResponse,
 } from "../api/reports";
 import { formatNumber } from "../utils/date";
+import ReportDailyCharts from "./ReportDailyCharts.vue";
 
 // The page owns the period (it lives in the URL query) and this panel only
 // renders it, so refresh and browser back/forward stay in sync.
@@ -119,15 +120,9 @@ watch(
     </div>
 
     <template v-else-if="report">
-      <div v-if="report.empty" class="report-empty">
-        <p class="empty-emoji" aria-hidden="true">📊</p>
-        <p class="empty-title">这个时段还没有饮食或运动记录</p>
-        <p class="muted">
-          记一餐或记运动后，这里会先分别汇总饮食和运动，再给出联合解读。
-        </p>
-      </div>
+      <ReportDailyCharts :report="report" :anchor="props.anchor" />
 
-      <template v-else>
+      <template v-if="!report.empty">
         <div class="report-stats">
           <article class="report-stat report-stat--activity">
             <span class="report-stat-label">运动</span>
@@ -208,9 +203,9 @@ watch(
             </li>
           </ul>
         </div>
-
-        <p class="report-disclaimer">{{ report.narrative.disclaimer }}</p>
       </template>
+
+      <p class="report-disclaimer">{{ report.narrative.disclaimer }}</p>
     </template>
   </section>
 </template>

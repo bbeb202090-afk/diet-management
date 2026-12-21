@@ -1,8 +1,8 @@
 # 饮食记录
 
-在手机上按日记录每一餐和运动的基础系统，已接入第二版的拍照记餐草稿与营养报告能力，在第三版完成运动记录与饮食运动联合报告，在第四版完成“我的困扰与行动计划”，在第五版把前端从单页仪表盘（含极简 hash 路由）重构为 Vue Router 多页面导航，并统一打磨了日期导航栏、首页底部两列、困扰页双栏与运动记录页看板布局；第六版让没有营养数据的食物通过现有共享文本 Agent 估算营养（不再显示“热量未知”），并支持修改已添加的餐食。
+在手机上按日记录每一餐和运动的基础系统，已接入第二版的拍照记餐草稿与营养报告能力，在第三版完成运动记录与饮食运动联合报告，在第四版完成“我的困扰与行动计划”，在第五版把前端从单页仪表盘（含极简 hash 路由）重构为 Vue Router 多页面导航，并统一打磨了日期导航栏、首页底部两列、困扰页双栏与运动记录页看板布局；第六版让没有营养数据的食物通过现有共享文本 Agent 估算营养（不再显示“热量未知”），并支持修改已添加的餐食；第七版在报告页接入基于 ECharts 的“每日已知摄入热量”和“每日运动时长”两张日期对齐的柱状图，区分完整、部分未知、热量未知与无记录，支持周/月切换、手机点按查看详情，并可从某天跳转到当天的饮食或运动记录。
 
-第一版打牢“匿名会话 → 手动记餐 → 营养快照 → 刷新后仍能看到”的链路；第二版加入“照片 → Agent 提议候选 → 用户修改份量 → 后端确认入库”的拍照记餐流程，以及周/月/年报告聚合与文字解读；第三版加入运动记录与饮食运动分开聚合的联合报告，并在页面上增加“记运动”入口、运动总分钟数概览和联合报告卡片；第四版加入困扰增删改查、文字 Agent 困扰分析（可能的影响因素与可尝试行动）、按用户主动勾选纳入本人近 7 天饮食/运动摘要的一周计划草稿，以及可修改/删除单项且幂等保存的“采用计划”；第五版在不改后端接口、匿名会话与第一至四版业务边界的前提下，按页面拆分 views 与公共组件，桌面使用左侧导航、手机使用底部五项导航，首页只保留今日摘要、最近一餐和快捷入口，日期与报告周期保存在 URL 查询参数中，第四版的困扰、分析、计划分别接入 `/concerns`、`/concerns/:id` 与 `/concerns/:id/plan`。第五版同时对界面做了统一打磨：共享日期导航重做为单行工具栏（日历徽标 + 相对日期胶囊 + 分段步进 / 原生日期选择 / 回到今天，窄屏自动两行），首页“最近一餐”与“快捷入口”两列等高对齐并美化空态与快捷卡片，`/concerns` 左右卡片等高对齐、空态改为居中虚线徽章，`/activities` 重做为“当天概览 + 运动记录”双栏看板（项目时长占比、带图标徽章与时长胶囊的记录卡、虚线空态与「记下第一次运动」入口）。第六版新增共享文本 Agent 的 `food_nutrition` 任务：手动记餐、草稿确认与修改餐食时，自定义食物、只有份量说明没有克数的食物、以及食物库中营养为空的食物都由现有 `TextAgent` 分析每 100 克营养（无克数时附带按份量说明估算的克数），再由后端函数按份量换算整份营养（当前只接入 `FakeTextAgent`，后端不在本地猜测营养值）；同时新增 `GET/PATCH /api/meals/:id` 整餐替换修改与前端 `/meals/:id/edit` 编辑页。历史遗留的无营养明细仍保持未知、不按 0 计。真实模型适配器仍未实现，真实模型联调尚未执行。
+第一版打牢“匿名会话 → 手动记餐 → 营养快照 → 刷新后仍能看到”的链路；第二版加入“照片 → Agent 提议候选 → 用户修改份量 → 后端确认入库”的拍照记餐流程，以及周/月/年报告聚合与文字解读；第三版加入运动记录与饮食运动分开聚合的联合报告，并在页面上增加“记运动”入口、运动总分钟数概览和联合报告卡片；第四版加入困扰增删改查、文字 Agent 困扰分析（可能的影响因素与可尝试行动）、按用户主动勾选纳入本人近 7 天饮食/运动摘要的一周计划草稿，以及可修改/删除单项且幂等保存的“采用计划”；第五版在不改后端接口、匿名会话与第一至四版业务边界的前提下，按页面拆分 views 与公共组件，桌面使用左侧导航、手机使用底部五项导航，首页只保留今日摘要、最近一餐和快捷入口，日期与报告周期保存在 URL 查询参数中，第四版的困扰、分析、计划分别接入 `/concerns`、`/concerns/:id` 与 `/concerns/:id/plan`。第五版同时对界面做了统一打磨：共享日期导航重做为单行工具栏（日历徽标 + 相对日期胶囊 + 分段步进 / 原生日期选择 / 回到今天，窄屏自动两行），首页“最近一餐”与“快捷入口”两列等高对齐并美化空态与快捷卡片，`/concerns` 左右卡片等高对齐、空态改为居中虚线徽章，`/activities` 重做为“当天概览 + 运动记录”双栏看板（项目时长占比、带图标徽章与时长胶囊的记录卡、虚线空态与「记下第一次运动」入口）。第六版新增共享文本 Agent 的 `food_nutrition` 任务：手动记餐、草稿确认与修改餐食时，自定义食物、只有份量说明没有克数的食物、以及食物库中营养为空的食物都由现有 `TextAgent` 分析每 100 克营养（无克数时附带按份量说明估算的克数），再由后端函数按份量换算整份营养（当前只接入 `FakeTextAgent`，后端不在本地猜测营养值）；同时新增 `GET/PATCH /api/meals/:id` 整餐替换修改与前端 `/meals/:id/edit` 编辑页。历史遗留的无营养明细仍保持未知、不按 0 计。真实模型适配器仍未实现，真实模型联调尚未执行。第七版在不改匿名会话、报告周期 URL 与 Fake Agent 边界的前提下，为 `GET /api/reports` 增加按本地日补齐的 `daily` 聚合，并在报告页用 `echarts@6.1.0` + `vue-echarts@8.4.0`（按需注册）绘制每日已知摄入热量与每日运动时长：两张图共用同一条日期轴与同一网格，热量图区分“已知/部分未知/热量未知/无记录”（全未知画虚线框“未知”而不是 0 柱），提示框与图下详情条同时给出完整度（例如“已知 139 kcal，2 条食物明细中 1 条可计算”），点击或点按某天可查看详情并通过链接跳到 `/meals?date=…` 或 `/activities?date=…`；整时段无记录时保留空态并提供“去记第一餐”，只有运动没有饮食时热量卡内单独给出“去记第一餐”。
 
 ## 已实现
 
@@ -101,7 +101,34 @@
   - 前端：`api/meals.ts` 新增 `getMeal`、`updateMeal` 与明细可选 `id`；`MealForm.vue` 接受可选 `meal` prop 进入编辑模式（带出餐次、时间、明细，提交 `PATCH`，标题“修改餐食”、按钮“保存修改”，创建模式保持“记一餐”/“保存这一餐”与既有 `#meal-form` 不变）；新增 `views/MealEditView.vue` 与路由 `/meals/:id/edit`（名称 `meal-edit`）：仅在后端返回 `404 MEAL_NOT_FOUND` 或 422 时显示“餐食不存在”并可返回饮食记录；若旧版后端对 `GET /api/meals/:id` 返回通用 `404 NOT_FOUND`（接口不存在），页面显示“餐食加载失败”并提示“当前后端服务尚未更新”，提供“重试”与返回链接，不再误报餐食被删除；`MealCard.vue` 新增“修改”链接，保存成功后提示“这一餐已更新”并返回 `/meals?date=<该餐日期>`。
   - 文案调整：`App.vue` 侧栏/页脚、`HomeView.vue` 头部说明改为“没有营养数据的食物由文本 Agent 估算；历史遗留未知保持未知、不按 0 计”；`MealForm.vue` 对营养为空的库食物显示“（营养待估算）”，提示“没有营养数据的食物由文本 Agent 分析每 100 克营养，再按份量换算热量”；`PhotoMeal.vue` 的未匹配/多匹配/匹配但营养为空提示改为“营养待估算/营养由文本 Agent 估算”，保留“已匹配食物库：/未匹配到食物库”。历史遗留明细的“热量未知”与首页“未知条数未计入热量汇总”仍保留，仅用于旧数据或非 API 写入。
 - 数据库迁移：新增幂等 `db/migrations/004_demo_foods.sql`，按固定 UUID（与 `backend/scripts/prepare-test-db.ts` 一致）插入 4 条演示食物（米饭、番茄炒蛋、苹果、鸡胸肉，`source_name = '演示食物库'`），按 `id` 或 `name` 去重，不覆盖已有食物。线上库需在本地执行一次 `npm run db:migrate`；本仓库未修改已上线 `DATABASE_URL` 或 Supabase 现有数据。
-- 测试：`backend/tests/meals.api.test.ts`（15 条，新增文本 Agent 估算/失败超时/GET/PATCH 修改与原位匹配等）、`recognition-drafts.api.test.ts`（8 条，新增未匹配草稿营养估算、失败超时重试、修改拍照确认餐食保留元数据）、`nutrition-reports.api.test.ts`（11 条，新增历史 NULL 明细读取保持未知且报告不当 0）同步更新；`frontend/e2e/meal-persistence.spec.ts`、`photo-meal.spec.ts` 按 Fake 文本 Agent 估值更新断言，新增 `frontend/e2e/meal-edit.spec.ts`（修改餐食、不存在餐食、旧版后端 404 误报防护 3 条）。最新实测 API 5 个文件 **52/52** 通过，E2E 7 个文件 **11/11** 通过（见下文“最近一次实际执行结果”）。
+- 测试：`backend/tests/meals.api.test.ts`（15 条，新增文本 Agent 估算/失败超时/GET/PATCH 修改与原位匹配等）、`recognition-drafts.api.test.ts`（8 条，新增未匹配草稿营养估算、失败超时重试、修改拍照确认餐食保留元数据）、`nutrition-reports.api.test.ts`（11 条，新增历史 NULL 明细读取保持未知且报告不当 0）同步更新；`frontend/e2e/meal-persistence.spec.ts`、`photo-meal.spec.ts` 按 Fake 文本 Agent 估值更新断言，新增 `frontend/e2e/meal-edit.spec.ts`（修改餐食、不存在餐食、旧版后端 404 误报防护 3 条）。第六版实测 API 5 个文件 52/52 通过，E2E 7 个文件 11/11 通过（见下文“最近一次实际执行结果”）。
+
+### 第七版（报告页每日热量与运动图表）
+
+- 后端按日聚合（不改接口路径、匿名会话与 Fake Agent 边界）：
+  - `GET /api/reports` 响应新增 `daily` 数组（`ReportDailyPoint`），按会话用户时区用 Luxon 从 `range.startDate` 逐日补齐到 `range.endDate` 前的每个本地日（周 7 条、月 28–31 条、年 365/366 条），字段：`date`、`mealCount`、`itemCount`、`itemsWithKnownEnergy`、`itemsWithUnknownEnergy`、`energyKcalKnown`、`activitySessions`、`activityMinutes`。
+  - 与总聚合使用同一批已确认记录（草稿不计入）：无餐日 `mealCount = 0`、`itemCount = 0`、`energyKcalKnown = null`；有餐但全部明细热量未知（历史遗留 `nutrition_source = NULL`）时 `mealCount > 0`、`itemsWithKnownEnergy = 0`、`energyKcalKnown = null`，不按 0 计；部分明细已知时 `energyKcalKnown` 只合计已知明细（两位小数）。`diet` / `activity` / `metrics` / `habits` / `narrative` 与 `ReportAgentInput` 均未改，文字 Agent 不接收 `daily`。
+- 前端图表依赖与注册：
+  - 新增 `echarts@6.1.0` 与 `vue-echarts@8.4.0`（因既有 vitest peer 冲突使用 `npm install echarts vue-echarts --legacy-peer-deps`，已写入 `frontend/package.json` 与 `package-lock.json`）；`frontend/src/main.ts` 引入 `vue-echarts/style.css`（v8 的 `<x-vue-echarts>` 自定义元素需要该样式保证 100% 宽高）。
+  - `frontend/src/components/DailyBarChart.vue` 按需注册 `CanvasRenderer`、`BarChart`、`CustomChart`、`GridComponent`、`TooltipComponent`、`AriaComponent`，没有整包引入 ECharts。
+- 两张日期对齐的图（`ReportDailyCharts.vue` 渲染，位于 `.report-panel` 统计卡上方）：
+  - **每日已知摄入热量**（绿色渐变柱 `#2f7d5b → #8fd0ad`，单位 pill `kcal`）与**每日运动时长**（青绿渐变柱 `#2c8a82 → #8ad2c8`，单位 pill `分钟`）共用 `report.daily` 的同一个日期轴和同一套 `GRID = { left: 46, right: 12, top: 22, bottom: 42 }`；桌面画布高 240px，`<=720px` 为 216px，x 轴标签为 `M/D`。周视图 7 天全部显示标签（`interval: 0`、`hideOverlap: false`，手机上 7 个标签也都在），月视图交给 ECharts 自动隐藏重叠标签。
+  - 饮食图：无记录日留空；热量全部未知日不画 0 柱，改用 custom series 画琥珀色虚线框和“未知”文字；部分未知日画已知部分的柱，并在柱顶加琥珀色圆点；运动图：`activityMinutes <= 0` 留空。柱宽 `barMaxWidth: 26`、圆角、选中日加深色描边，关闭 hover 放大（`emphasis.disabled`）。
+- 完整度提示框与详情条：
+  - tooltip 为 `trigger: "axis"` 的 HTML 提示框（`confine: true` 限制在画布内、`transitionDuration: 0`、`axisPointer.type: "shadow"`），与图下方 `.daily-chart-footer` 同步展示当前选中日：
+  - 饮食完整日：徽标「完整」，主文案 `已知 {n} kcal，{itemCount} 条食物明细中 {known} 条可计算`；部分未知日：徽标「部分未知」，主文案相同，并追加 `另有 {unknown} 条食物明细热量未知，未计入合计`；全部未知日：徽标「热量未知」，主文案 `热量未知`，副文案 `{itemCount} 条食物明细均不可计算，未按 0 计`；无餐日：徽标「无记录」，主文案 `无记录`，副文案 `这一天还没有饮食记录`。
+  - 运动：有记录 `运动 {minutes} 分钟` + `{sessions} 次运动`、徽标「已记录」；无记录 `无记录` + `这一天还没有运动记录`、徽标「无记录」。
+- 选日、跳转与空态：
+  - 默认选中基准日期（`anchor`，不在 `points` 时取首日）；监听 `@zr:click`，用 `chart.convertFromPixel({ xAxisIndex: 0, yAxisIndex: 0 }, [x, y])` 把点击/触摸位置换算成日期下标（失败时回退网格几何计算），忽略网格外点击；选中后经 `nextTick` 调 `chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex })`，触摸点按同样触发。
+  - 详情条右侧链接：饮食图 `查看当天饮食记录 →` 指向 `/meals?date=<该日>`，运动图 `查看当天运动记录 →` 指向 `/activities?date=<该日>`；手机下链接整行可点（`min-height: 40px`）。
+  - 整时段没有任何饮食和运动：`ReportDailyCharts.vue` 渲染 `.report-empty.daily-charts-empty`（“这个时段还没有饮食或运动记录” +「去记第一餐」→ `/meals/new?date=<anchor>`），`.report-stats` 与图表不渲染，`.report-disclaimer` 仍显示。只有运动没有饮食：保留 `.report-stat--diet`“暂无饮食记录”，运动图正常画柱，热量卡内显示 `.daily-chart-empty-cta`“这个时段还没有饮食记录”+「去记第一餐」，运动图不显示该入口。
+  - `ReportPanel.vue` 保留 `.report-panel`、`.report-tab.active`、`.report-stat--activity`、`.report-stat--diet` 等既有选择器与文案；统计卡、文字解读降级提示与 `.report-disclaimer` 结构不变。`ReportDailyCharts.vue` 对缺少 `daily` 的旧响应容错为空数组。
+- 样式：`frontend/src/style.css` 新增约 400 行图表样式（`.daily-charts*`、`.daily-chart*`、`.legend-*`、`.chart-tip*`），沿用现有绿色主题变量（`--brand: #2f7d5b`、`--brand-strong: #22694a`、`--brand-soft: #e8f3ec`、`--accent: #e89b46`）与侧栏/底部导航；`<=720px` 收紧卡片 padding 与画布高度。
+- 测试与截图：
+  - 后端 `backend/tests/nutrition-reports.api.test.ts` 新增 `daily` 用例（周 7 天、月 31 天、空周全为无记录/null 且不影响既有统计），API 5 个文件 **53/53** 通过。
+  - 新增 `frontend/e2e/report-charts.spec.ts` 共 5 条（文件顶层 `test.use({ timezoneId: "Asia/Shanghai", locale: "zh-CN" })`）：① 真实数据桌面流程：两张画布宽度/高度对齐（240px）、默认选中锚点 12-09、点击 12-08 与运动图 12-10 的详情条+提示框、跳转 `/meals?date=2026-12-08` 与 `/activities?date=2026-12-10`、后退后切「本月」验证 2026-12-01 至 2027-01-01 的 31 天轴并点击 12-10；② mock 周报告覆盖 12-07 完整 353 kcal、12-09 部分未知 139 kcal（1/2 可计算）、12-10 全未知、12-08 无记录，以及运动图有记录/无记录的 `.chart-tip-body--*` 状态类；③ 空周 `.report-empty` 文案、无图表/统计卡、`.report-disclaimer` 可见、“去记第一餐”跳到 `/meals/new?date=2026-12-09` 且 `#meal-form` 日期回填；④ 只有运动时 `.report-stat--diet`“暂无饮食记录”、饮食图 `.daily-chart-empty-cta` 与运动图正常画柱；⑤ 手机 `390×844`（`hasTouch: true, isMobile: true`）画布高 216、两图尺寸一致，`page.touchscreen.tap` 点按饮食图 12-10 与运动图 12-08 显示提示框并 `.tap()` 跳转。E2E 8 个文件 **16/16** 通过。
+  - 截图脚本用真实测试后端造一周数据（12-07 至 12-13），并把 12-10 的一条“神秘汤”和 12-11 的“手作浓汤”明细营养字段置 `NULL` 模拟历史遗留未知，生成 4 张截图到 `docs/screenshots/`：`reports-charts-desktop.png`（1440×1000 桌面周视图，点选 12-10 部分未知）、`reports-charts-desktop-month.png`（桌面月视图 31 天轴）、`reports-charts-mobile.png`（390×844 手机点按 12-10）、`reports-charts-mobile-activity.png`（手机点按 12-12 运动图，“运动 60 分钟 / 2 次运动”）。截图时无 console error/warning。
+- 第七版实测 API 5 个文件 **53/53**、E2E 8 个文件 **16/16**，后端 typecheck 与前端 build 通过（详细数字与失败修复见下文“最近一次实际执行结果”）。
 
 ## 运行结构
 
@@ -145,7 +172,7 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | 路径 | 职责 |
 |---|---|
 | `frontend/src/App.vue` | 共享布局：桌面侧边栏 / 手机顶栏与底部五项导航、会话启动占位、`RouterView`、页脚与 toast |
-| `frontend/src/main.ts` | 创建 Vue 应用并挂载 router |
+| `frontend/src/main.ts` | 创建 Vue 应用并挂载 router；引入 `vue-echarts/style.css`（v8 自定义元素样式） |
 | `frontend/src/router/index.ts` | Vue Router（history 模式）路由表、兜底重定向、滚动行为与页面标题 |
 | `frontend/src/views/HomeView.vue` | 今日概览：今日真实统计（未知显示“—”）、未知提示、最近一餐（底部统计页脚 / 虚线空态）与六个快捷入口；底部两列等高对齐 |
 | `frontend/src/views/MealsView.vue` | 饮食记录列表：`?date=` 日期导航、当天列表、进入手动/拍照录入 |
@@ -165,14 +192,17 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | `frontend/src/components/MealList.vue` | 当天餐次与营养展示（复用 `MealCard`） |
 | `frontend/src/components/ActivityForm.vue` | 记运动表单：运动项目、时间、时长、可选强度、字段错误回填；`compact` 模式用于抽屉 |
 | `frontend/src/components/ActivityList.vue` | 当天运动记录展示：标题计数胶囊、图标徽章记录卡（项目、时间、强度、消耗未知、时长胶囊）、虚线空态（圆形徽章 +「记下第一次运动」）与加载/错误态 |
-| `frontend/src/components/ReportPanel.vue` | 受控的饮食运动联合报告卡片：统计卡片、空态与降级提示 |
+| `frontend/src/components/ReportPanel.vue` | 受控的饮食运动联合报告卡片：报告头部与时段切换、`ReportDailyCharts`、统计卡片（非空时）、文字解读/降级提示与免责声明 |
+| `frontend/src/components/ReportDailyCharts.vue` | 报告图表容器：整时段无记录时渲染 `.report-empty` 空态与“去记第一餐”；否则渲染两张 `DailyBarChart`，对缺失 `daily` 的旧响应按空数组容错 |
+| `frontend/src/components/DailyBarChart.vue` | 每日柱状图（`kind: "diet" \| "activity"`）：按需注册 ECharts 6、两图同一日期轴与网格、饮食未知日虚线框/部分未知琥珀圆点、HTML axis tooltip 与图下详情条同步展示完整度、`convertFromPixel` 选日 + `showTip`、跳转当天饮食/运动记录链接、单卡空数据 CTA |
 | `frontend/src/components/PhotoMeal.vue` | 拍照上传、候选份量编辑、确认保存 |
 | `frontend/src/api/meals.ts` | 请求封装、类型和错误模型（支持 FormData、`retryable`） |
 | `frontend/src/api/activities.ts` | 运动选项/强度枚举、`GET/POST /api/activities` 封装 |
 | `frontend/src/api/concerns.ts` | 困扰、分析、一周计划与计划项、采用计划的类型和 API 封装 |
 | `frontend/src/api/meal-drafts.ts` | 草稿上传/查询/确认/丢弃 API 封装 |
-| `frontend/src/api/reports.ts` | 联合报告类型与 `GET /api/reports` 封装 |
-| `frontend/e2e/` | Playwright 用例（7 个文件 11 条）：手动记餐回归、首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新持久化（含文本 Agent 估值与首页统计）、修改餐食、不存在餐食、旧版后端 404 误报防护、拍照记餐（含未匹配食物营养估算）、记运动抽屉与联合报告、困扰列表 → 详情 → 计划全流程、日期与报告周期 URL 上下文、手机底部五项导航切换 |
+| `frontend/src/api/reports.ts` | 联合报告类型（含 `ReportDailyPoint` 与 `ReportResponse.daily`）与 `GET /api/reports` 封装 |
+| `frontend/e2e/` | Playwright 用例（8 个文件 16 条）：手动记餐回归、首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新持久化（含文本 Agent 估值与首页统计）、修改餐食、不存在餐食、旧版后端 404 误报防护、拍照记餐（含未匹配食物营养估算）、记运动抽屉与联合报告、困扰列表 → 详情 → 计划全流程、日期与报告周期 URL 上下文、手机底部五项导航切换、报告页每日图表（`report-charts.spec.ts` 5 条：真实数据周/月与跳转、mock 完整度状态、空周 CTA、仅运动 CTA、手机点按） |
+| `docs/screenshots/` | 第七版报告页图表的实测截图：`reports-charts-desktop.png`、`reports-charts-desktop-month.png`、`reports-charts-mobile.png`、`reports-charts-mobile-activity.png`（均为测试环境真实造数，桌面 1440×1000 / 手机 390×844） |
 | `frontend/scripts/dev-e2e.mjs` | E2E 前端启动器（`:5174`，代理到 `:3001`） |
 | `backend/server.ts` | 进程入口、优雅关闭 |
 | `backend/src/app.ts` | Express 中间件、路由与依赖注入 |
@@ -182,7 +212,7 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | `backend/src/services/activities.ts` | 运动记录写入（能量相关字段保持 NULL）、按本地日查询 |
 | `backend/src/services/drafts.ts` | 草稿创建、食物库匹配、确认事务与幂等（确认前在事务外预解析营养，行锁内复核，失败可重试） |
 | `backend/src/services/matching.ts` | 候选名称到食物库的别名/精确/包含匹配 |
-| `backend/src/services/reports.ts` | 报告区间、饮食/运动分别聚合、文字 Agent 调用与降级；提供近 7 天窗口与聚合给计划摘要复用 |
+| `backend/src/services/reports.ts` | 报告区间、饮食/运动分别聚合、按本地日补齐的 `daily` 聚合、文字 Agent 调用与降级；提供近 7 天窗口与聚合给计划摘要复用 |
 | `backend/src/services/concerns.ts` | 困扰 CRUD、分析调用与落库、计划生成（可选近 7 天摘要）、草稿项改删、行锁幂等采用 |
 | `backend/src/services/session.ts` | 令牌生成/摘要、会话恢复与创建 |
 | `backend/src/agents/` | `VisionAgent`/`ReportAgent`/共享 `TextAgent` 类型（任务含 `concern_analysis`/`weekly_plan`/`food_nutrition`）、各自独立提示词与 strict 输出契约、Fake 实现（`FakeTextAgent` 含每 100g 营养表）与运行时装配（仅 fake） |
@@ -194,13 +224,13 @@ Playwright (:5174 前端) → Vite 代理 → 测试后端 (:3001，启动时注
 | `backend/scripts/start-test-backend.ts` | 启动时注入 Fake Vision/Report/Text Agent 的测试后端 |
 | `backend/scripts/check-test-backend.ts` | API 测试前校验测试后端健康与 vision/report/text 三个 Fake Agent 注入 |
 | `backend/scripts/prepare-test-db.ts` | 仅操作 `diet_test` 的测试库基线/迁移/演示食物准备（含 003、004） |
-| `backend/tests/*.api.test.ts` | HTTP/API 测试（手动、拍照草稿、运动记录、联合报告、困扰与一周计划、未知食物营养估算与餐食修改；5 个文件 52 条） |
+| `backend/tests/*.api.test.ts` | HTTP/API 测试（手动、拍照草稿、运动记录、联合报告含 `daily` 按日聚合、困扰与一周计划、未知食物营养估算与餐食修改；5 个文件 53 条） |
 | `db/schema.sql` | 完整结构基线（已包含 `activity_logs`、第二版表/列与第四版困扰/计划四张表） |
 | `db/migrations/001_create_sessions.sql` | 会话表幂等前向迁移 |
 | `db/migrations/002_photo_agent.sql` | 第二版幂等前向迁移 |
 | `db/migrations/003_concerns_and_plans.sql` | 第四版幂等前向迁移：困扰、分析、计划、计划项四张表及约束/索引/RLS |
 | `db/migrations/004_demo_foods.sql` | 第六版幂等迁移：按固定 UUID 补齐米饭、番茄炒蛋、苹果、鸡胸肉 4 条演示食物（按 `id` 或 `name` 去重） |
-| `docs/api.md` | 接口说明（含营养快照规则、`GET/PATCH /api/meals/:id`、草稿确认与 Agent 错误码） |
+| `docs/api.md` | 接口说明（含营养快照规则、`GET/PATCH /api/meals/:id`、`GET /api/reports` 的 `daily` 按日聚合、草稿确认与 Agent 错误码） |
 | `docs/architecture.md` | 架构与关键设计决定（含文本 Agent 边界、餐食写入/修改/草稿确认流程与营养规则） |
 | `docs/phase-2-architecture.md` | 第二版架构、Agent 边界与数据模型 |
 | `docs/phase-2-testing.md` | 第二版测试隔离方式、命令、实际执行结果、失败修复与真实模型状态 |
@@ -280,9 +310,9 @@ backend 服务：node:22-bookworm-slim（HOST=0.0.0.0，PORT=3000，npm run star
 
 ## 测试
 
-第二至六版测试沿用同一方式：“**真实链路 + 固定 Agent 替身**”：浏览器/Vite/独立 Express 进程/真实 PostgreSQL 全部走真实实现，只在启动测试后端时通过 `VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake` 注入固定 Vision/Report/共享 Text Agent，替代外部模型调用。测试库固定为 `diet_test`，测试脚本、前端和日志中不包含真实 API Key；模型失败/超时通过仅 `FakeTextAgent` 读取的 `x-test-text: fail | timeout` 请求头注入。
+第二至七版测试沿用同一方式：“**真实链路 + 固定 Agent 替身**”：浏览器/Vite/独立 Express 进程/真实 PostgreSQL 全部走真实实现，只在启动测试后端时通过 `VISION_PROVIDER=fake`、`REPORT_PROVIDER=fake`、`TEXT_PROVIDER=fake` 注入固定 Vision/Report/共享 Text Agent，替代外部模型调用。测试库固定为 `diet_test`，测试脚本、前端和日志中不包含真实 API Key；模型失败/超时通过仅 `FakeTextAgent` 读取的 `x-test-text: fail | timeout` 请求头注入。
 
-详细说明、接口清单、触发方式、硬边界证据与失败修复记录见 [`docs/phase-2-testing.md`](docs/phase-2-testing.md)、[`docs/phase-3-testing.md`](docs/phase-3-testing.md)、[`docs/phase-4-testing.md`](docs/phase-4-testing.md) 与 [`docs/phase-5-navigation.md`](docs/phase-5-navigation.md)。
+详细说明、接口清单、触发方式、硬边界证据与失败修复记录见 [`docs/phase-2-testing.md`](docs/phase-2-testing.md)、[`docs/phase-3-testing.md`](docs/phase-3-testing.md)、[`docs/phase-4-testing.md`](docs/phase-4-testing.md) 与 [`docs/phase-5-navigation.md`](docs/phase-5-navigation.md)；第六、七版的实测结果、失败修复与截图说明记录在下文“最近一次实际执行结果”及 [`docs/architecture.md`](docs/architecture.md)。
 
 ### 需要先启动的服务
 
@@ -294,7 +324,8 @@ backend 服务：node:22-bookworm-slim（HOST=0.0.0.0，PORT=3000，npm run star
 
 - `test:db:setup` 可重复执行：已有测试库只跑幂等迁移（含第四版 `003_concerns_and_plans.sql` 与第六版 `004_demo_foods.sql`），全新库先应用 `db/schema.sql` 再运行迁移并补种演示食物；`prepare-test-db.ts` 拒绝非 `diet_test` 的数据库。
 - API/E2E 必须连接带 Fake Agent 的 `:3001` 测试后端，不要用普通 `npm run dev`（`:3000`）替代。`check:test-backend` 会同时校验 `vision`、`report`、`text` 均为 `fake-*`；本轮实测 `/api/health` 返回 `{"status":"ok","database":"up","agents":{"vision":"fake-vision-v1","report":"fake-report-v1","text":"fake-text-v1"}}`。
-- 安装依赖时若既有 `@vitest/coverage-v8` 与 `vitest` 的 peer 冲突，可使用 `npm install --legacy-peer-deps`（新增 `multer@2.5.0` 与 `@types/multer` 即如此安装）。
+- 安装依赖时若既有 `@vitest/coverage-v8` 与 `vitest` 的 peer 冲突，可使用 `npm install --legacy-peer-deps`（新增 `multer@2.5.0` 与 `@types/multer`，以及第七版的 `echarts@6.1.0` 与 `vue-echarts@8.4.0` 即如此安装）。
+- 第七版 E2E 造数必须使用 `page.request`（或 `context.request`）而不是 Playwright 独立的 `request` fixture：后者 cookie 与页面 context 隔离，会造成“API 造数成功但页面看到空会话”。
 
 ### 可用命令
 
@@ -311,6 +342,7 @@ backend 服务：node:22-bookworm-slim（HOST=0.0.0.0，PORT=3000，npm run star
 | frontend | `npx playwright test e2e/concern-plan.spec.ts` | 只运行困扰 → 详情 → 计划 E2E |
 | frontend | `npx playwright test e2e/navigation.spec.ts` | 只运行日期/报告周期 URL 上下文与手机五页切换 E2E |
 | frontend | `npx playwright test e2e/meal-edit.spec.ts` | 只运行修改餐食与不存在餐食 E2E |
+| frontend | `npx playwright test e2e/report-charts.spec.ts` | 只运行报告页每日图表 E2E（周/月、完整度提示、空态/仅运动 CTA、手机点按） |
 | frontend | `npm run build` | `vue-tsc -b && vite build` |
 
 可选环境变量：`TEST_DATABASE_URL`、`TEST_API_BASE`（默认 `http://127.0.0.1:3001`）、`E2E_BASE_URL`（默认 `http://localhost:5174/`）、`E2E_FRONTEND_PORT`。
@@ -338,7 +370,49 @@ cd D:\diet-management\frontend
 npm run test:e2e
 ```
 
-### 最近一次实际执行结果（2026-12-21，第六版：文本 Agent 分析每 100 克营养、后端按份量换算与修改餐食）
+### 最近一次实际执行结果（2026-12-21，第七版：报告页每日热量与运动图表）
+
+- 环境：测试库 `diet_test`（`127.0.0.1:55432`，端口 55432 的测试 PostgreSQL）；测试后端 `npm run start:test`（`:3001`，注入 Fake Vision/Report/Text Agent，健康检查 `vision=fake-vision-v1, report=fake-report-v1, text=fake-text-v1`）；E2E 前端 `npm run dev:test`（`:5174`，代理到 `:3001`）。本轮没有修改任何模型调用，仍全部使用 Fake Agent，未写入真实 API Key。
+- 后端类型检查：`cd backend && npm run typecheck`（`tsc --noEmit`）退出码 0。
+- 后端 API 测试 `npm run test:api`：实测 **5 个测试文件、53 条测试全部通过**（`Test Files 5 passed (5)`、`Tests 53 passed (53)`，12.27s；前一次实现完成时 13.59s）：
+
+| 测试文件 | 通过数 | 第七版覆盖要点 |
+|---|---:|---|
+| `backend/tests/nutrition-reports.api.test.ts` | 12 / 12 | 第二版报告 + 第三版联合报告回归（11 条不变）+ 新增 `daily` 用例：周报 7 条、月报 31 条、空周每天均为 `mealCount=0/itemCount=0/energyKcalKnown=null` 且 `empty=true` 不变，`daily` 合计与 `diet`/`activity` 统计一致 |
+| `backend/tests/meals.api.test.ts` | 15 / 15 | 第六版回归（本轮未改） |
+| `backend/tests/recognition-drafts.api.test.ts` | 8 / 8 | 第六版回归（本轮未改） |
+| `backend/tests/concerns-plans.api.test.ts` | 10 / 10 | 第四版回归（本轮未改） |
+| `backend/tests/activities.api.test.ts` | 8 / 8 | 第三版回归（本轮未改） |
+
+- 前端构建：`cd frontend && npm run build`（`vue-tsc -b && vite build`）退出码 0（built in 656ms），输出 `dist/index.html` 0.64 kB（gzip 0.44 kB）、`dist/assets/index-CB6FXFHU.css` 52.34 kB（gzip 10.33 kB）、`dist/assets/index-ltKrKQm8.js` 727.97 kB（gzip 248.84 kB）。Vite 提示“Some chunks are larger than 500 kB after minification”，原因是按需打包后的 ECharts 主包仍较大；构建仍成功，属已知边界（见“已知边界”）。
+- 前端 E2E `npx playwright test e2e`：实测 **8 个测试文件、16 条测试全部通过**（`16 passed`，13.1s）：
+
+| 测试文件 | 结果 | 第七版覆盖要点 |
+|---|---|---|
+| `frontend/e2e/report-charts.spec.ts`（新增 5 条） | 通过（10.7s） | ① 真实数据：建会话并造 12-08/12-09/12-10 的餐食与运动，验证两张画布 x/宽度/高度对齐（240px）、默认选中锚点 12-09、点击饮食图 12-08 与运动图 12-10 后详情条+提示框同步、跳转 `/meals?date=2026-12-08` 与 `/activities?date=2026-12-10`、后退后切「本月」验证 2026-12-01 至 2027-01-01 的 31 天日期轴并点击 12-10 显示“已知 85 kcal，1 条食物明细中 1 条可计算”；② mock 周报告：12-09 部分未知“已知 139 kcal，2 条食物明细中 1 条可计算”+“另有 1 条食物明细热量未知，未计入合计”、12-10 全未知“热量未知 / 2 条食物明细均不可计算，未按 0 计”且不出现 `kcal`、12-08 无记录、12-07 完整 353 kcal，校验 `.chart-tip-body--known/unknown/empty` 与活动图 `--activity/--activity-empty`；③ 空周：`.report-empty` 文案、无 `.daily-chart`/`.report-stats`、`.report-disclaimer` 可见、“去记第一餐”到 `/meals/new?date=2026-12-09` 且表单回填日期；④ 仅运动（走路 30 分钟）：`.report-stat--diet`“暂无饮食记录”、饮食图 `.daily-chart-empty-cta`、运动图正常画柱与详情；⑤ 手机 390×844 触摸：画布高 216、两图尺寸一致、点按饮食图 12-10 与运动图 12-08 显示提示框并跳转当天记录 |
+| `frontend/e2e/meal.spec.ts` | 通过 | 第一版手动记餐回归 |
+| `frontend/e2e/meal-persistence.spec.ts` | 通过 | 首页记一餐、刷新持久化与首页统计回归 |
+| `frontend/e2e/meal-edit.spec.ts`（3 条） | 通过 | 修改餐食、不存在餐食、旧版后端 404 误报防护回归 |
+| `frontend/e2e/photo-meal.spec.ts` | 通过 | 拍照记餐与未匹配食物文本 Agent 估算回归 |
+| `frontend/e2e/navigation.spec.ts`（3 条） | 通过 | 日期上下文、报告周期 URL 与手机底部五项导航回归 |
+| `frontend/e2e/concern-plan.spec.ts` | 通过 | 困扰 → 详情 → 计划全流程回归 |
+| `frontend/e2e/activity.spec.ts` | 通过 | 记运动抽屉与联合报告回归（原有“这个时段还没有饮食或运动记录”断言仍通过） |
+
+- 截图（`docs/screenshots/`，临时脚本用 `page.request` 新建匿名会话并造 2026-12-07 至 12-13 数据，再把 12-10“神秘汤”与 12-11“手作浓汤”两条明细的营养字段置 `NULL` 模拟历史未知；脚本已删除，不随仓库提交）：
+  - `reports-charts-desktop.png`：1440×1000 整页，周视图锚点 12-09，点选 12-10；tooltip 与详情条均为「12月10日 周四 / 部分未知 / 已知 174 kcal，2 条食物明细中 1 条可计算 / 另有 1 条食物明细热量未知，未计入合计」。当周日热量依次为 12-07 411、12-08 359.5、12-09 906.1、12-10 174（部分未知）、12-11 全未知虚线框「未知」、12-12 463、12-13 无记录留空；运动时长为 60/30/40/30/空/60/空 分钟。
+  - `reports-charts-desktop-month.png`：1440×1000 整页，切到「本月」后的 2026-12-01 至 2027-01-01 日期轴，点击 12-10 的 tooltip 文案同上。
+  - `reports-charts-mobile.png`：390×844（dpr 2、`hasTouch`、`isMobile`）视口截图，手机点按 12-10 后 tooltip 限制在画布内、详情条与整行链接显示部分未知，7 个 `M/D` 标签全部可见，底部五项导航固定显示。
+  - `reports-charts-mobile-activity.png`：手机视口，点按运动图 12-12 显示「运动 60 分钟 / 2 次运动」与「查看当天运动记录 →」。
+  - 截图过程记录到的 console error/warning 与 pageerror 均为 `[]`。
+- 失败修复记录：
+  - 新增 E2E 最初用 Playwright 独立的 `request` fixture 造数，造数返回 201 但页面因 cookie 隔离看到空会话；改为 `async ({ page }) => { const request = page.request; … }` 后解决。
+  - 真实数据用例把运动图 12-10 的日期下标误写为 2（实为 12-09），footer 一直停在 12-09；改为第 4 天（下标 3）后通过。
+  - 手机周视图最初 7 个 `M/D` 标签被 ECharts 自动隐藏为隔日显示；周视图改为 `interval: 0` + `hideOverlap: false`（月视图仍自动隐藏重叠标签），手机 E2E 断言 7 个标签可见。
+  - 手机截图最初用 `fullPage: true`，fixed `.bottom-nav` 压住图表；手机最终截图改为 `fullPage: false` 视口截图并滚动定位，检查确认底部导航不再遮挡画布内容。
+  - E2E 文件被 PowerShell `Set-Content -Encoding utf8` 写入 BOM；已用 `UTF8Encoding($false)` 去除，首字节为 `i`（`import`）。
+  - 本机无法访问 `github.com:443`，`git push` 需在用户本地执行；上一轮营养 v2 与旧后端 404 修复已由用户提交为 `76e101c`（尚未推送），本轮第七版改动留在工作区，提交信息见本轮交付说明，推送由用户在本地完成。
+
+### 第六版历史结果（2026-12-21，文本 Agent 分析每 100 克营养、后端按份量换算与修改餐食）
 
 - 环境：测试库 `diet_test`（`127.0.0.1:55432`，`npm run test:db:setup` 重建/幂等迁移就绪）；测试后端 `npm run start:test`（`:3001`，注入 Fake Vision/Report/Text Agent）；E2E 前端 `npm run dev:test`（`:5174`，代理到 `:3001`）。
 - 后端类型检查：`cd backend && npm run typecheck`（`tsc --noEmit`）退出码 0。
@@ -368,7 +442,7 @@ npm run test:e2e
 - 失败修复记录：
   - `backend/tests/meals.api.test.ts` 的“食物库营养为空”用例临时插入的 `无营养资料-*` 食物最初未清理，排序落在“番茄炒蛋”之前，导致 `frontend/e2e/meal.spec.ts` 的食物下拉 label 选择器失配；已为该用例加 `try/finally` 按 `id` 删除临时食物并清理测试库遗留行，重跑 API 52/52 与 E2E 11/11 均通过。
   - 本次营养分工 v2 与旧后端 404 误报修复实测：`backend` `npm run typecheck` 退出码 0；`npm run test:api` 5 个文件 52/52 通过（8.09s）；`frontend` `npm run build` 通过；`npx playwright test e2e` 7 个文件 11/11 通过（8.7s）。
-  - 本机无法访问 `github.com:443`，git push 需在用户本地执行；上一轮的 README、`docs/phase-4-testing.md`、`docs/phase-5-navigation.md` 已由用户提交为 `87fbf21` 并推送，本次 v2 营养分工、前端旧后端 404 区分与文档更新留在工作区待用户提交推送。
+  - 本机无法访问 `github.com:443`，git push 需在用户本地执行；上一轮的 README、`docs/phase-4-testing.md`、`docs/phase-5-navigation.md` 已由用户提交为 `87fbf21` 并推送；v2 营养分工、前端旧后端 404 区分与文档更新随后已提交为 `76e101c`（尚未推送）。
 
 ### 第五版历史结果（2026-12-20，多页面导航 + UI 打磨）
 
@@ -423,6 +497,15 @@ CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/�
 4. **困扰页对齐与空态**：打开 `/concerns`，在桌面宽度下左侧“添加困扰”卡片（操作按钮固定在底部）与右侧列表卡片底边对齐：无困扰时右侧为虚线区域内的圆形 🗒️ 徽章与居中说明；有困扰时列表下方显示“共 N 条困扰 / 内容只属于当前匿名会话，分析与计划仅供参考”。窗口窄于 1024px 后两卡改为上下堆叠，无横向滚动。
 5. **运动页看板**：打开 `/activities`，1024px 及以上为左右双栏等高看板——左侧概览卡显示当天总分钟数（44px）与“N 次运动”胶囊，右侧为运动记录列表。空态时右侧为淡青渐变的虚线卡片（🏃 徽章 + 说明 +「记下第一次运动」按钮），左侧底部为虚线提示；点击「记下第一次运动」应打开新增运动抽屉，Esc 或点遮罩可关闭。记录 2 项及以上不同运动后，左侧概览卡底部出现“各项目时长占比”进度条（按项目聚合当天真实分钟数）。窄于 1024px 时改为单栏堆叠，概览卡占满整行并隐藏其内部重复的空态提示，360px 起无横向溢出。
 
+### 报告页每日图表（第七版）
+
+1. 在测试环境打开 `/reports?period=week&anchor=2026-12-09`（或从首页快捷入口「报告」、侧栏/底部导航「报告」进入）。时段内至少有一餐或一次运动时，联合报告头部下方依次出现「每日已知摄入热量」（绿色柱，单位 `kcal`）与「每日运动时长」（青绿柱，单位 `分钟`）两张卡，两张图的日期轴与网格横向对齐：桌面画布高 240px，`<=720px` 为 216px；周视图 7 个 `M/D` 标签全部显示（手机上也全部可见），切到「本月」后日期轴为自然月 31 天并自动隐藏重叠标签，URL 仍为 `period=month&anchor=<基准日期>`。
+2. 默认选中基准日期（`anchor`），底部详情条与画布内提示框显示该日详情；用鼠标点击柱状图某天（或手机点按），详情条、提示框（限制在画布内）与跳转链接同步切换到该日，点击网格外不会改变选择。完整日显示「完整」+「已知 278 kcal，2 条食物明细中 2 条可计算」；部分未知日显示「部分未知」+「已知 139 kcal，2 条食物明细中 1 条可计算」+「另有 1 条食物明细热量未知，未计入合计」；全部明细未知日画虚线框「未知」（不画 0 柱）并显示「热量未知」+「2 条食物明细均不可计算，未按 0 计」；没有饮食记录的日期留空并显示「无记录」+「这一天还没有饮食记录」（与「热量未知」分开）。运动图显示「运动 30 分钟」+「1 次运动」或「无记录」+「这一天还没有运动记录」。
+3. 点击饮食图详情条右侧「查看当天饮食记录 →」跳到 `/meals?date=<该日>`，点击运动图「查看当天运动记录 →」跳到 `/activities?date=<该日>`；浏览器后退回到相同的 `period`/`anchor` 报告页并默认重新选中锚点日。
+4. 空时段与仅运动：新匿名会话打开 `/reports` 时显示「这个时段还没有饮食或运动记录」与「去记第一餐」（链接 `/meals/new?date=<anchor>`），不渲染图表和统计卡，底部免责声明仍在；只记一次运动（如快走 30 分钟）后，统计卡显示「暂无饮食记录」与运动统计，运动图正常画柱，热量图卡内显示「这个时段还没有饮食记录」+「去记第一餐」，运动图不显示该入口。
+5. 说明：真实 API 新写入的餐食由食物库或文本 Agent 给出营养，不再产生热量未知明细；要查看“部分未知 / 全部未知”状态，需使用历史遗留（`nutrition_source = NULL`）明细，E2E 通过 mock 报告覆盖，截图用测试脚本把两条测试明细营养置 `NULL` 模拟。
+6. 实测截图：[`docs/screenshots/reports-charts-desktop.png`](docs/screenshots/reports-charts-desktop.png)、[`docs/screenshots/reports-charts-desktop-month.png`](docs/screenshots/reports-charts-desktop-month.png)、[`docs/screenshots/reports-charts-mobile.png`](docs/screenshots/reports-charts-mobile.png)、[`docs/screenshots/reports-charts-mobile-activity.png`](docs/screenshots/reports-charts-mobile-activity.png)。接口字段见 [`docs/api.md`](docs/api.md)“报告”小节。
+
 ### 手动记餐（第一版）
 
 1. 打开首页 `http://127.0.0.1:5173/`，首次访问自动创建匿名会话；首页只展示今日摘要、最近一餐和快捷入口。
@@ -475,6 +558,7 @@ CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/�
 - 营养快照（第六版起）：食物库引用且有克数且至少一项营养非空时本地计算（`nutrition_source = food_reference`）；其余明细（自定义食物、只有份量说明无克数、食物库营养全空）由共享文本 Agent 的 `food_nutrition` 任务分析每 100 克营养（无克数时附带估算克数），后端函数 `calculateNutritionFromAnalysis` 只做份量换算并写入 `nutrition_source = text_agent`。后端不在本地猜测营养值；Agent 失败/超时（502/504，可重试）整次请求不写库。历史遗留的无营养明细读取时保持 `NULL`，不当 0。
 - 第二版硬边界：Agent 只提议、后端决定；模型不得生成营养值或直接写库；第二版当时营养只来自食物库，第六版起未知食物营养由文本 Agent 估算（草稿确认仍不会接受客户端提交的营养字段）；草稿不计入报告；一个草稿最多生成一餐；缺少可靠依据的运动消耗保持 `NULL`，不能当 0。
 - 第六版硬边界：未知食物营养必须走现有共享 `TextAgent` 的 `food_nutrition` 任务（v2）：Agent 只输出每 100g 营养（`kcalPer100g` 必填 0–1000，其余可空 0–100）与无克数时的 `estimatedGrams`（0–10000），经 strict zod 校验后由后端 `calculateNutritionFromAnalysis` 按份量换算，Agent 实现不做份量缩放；当前只接入 Fake 实现；Agent 调用在写事务之外，失败/超时（8 秒）映射为可重试 502/504 且不落库，不产生半成品或本地兜底；`PATCH /api/meals/:id` 为整餐替换，明细 `id` 必须属于该餐且不重复，跨会话/不存在返回 404 `MEAL_NOT_FOUND`，原地更新保留行 `id` 与拍照元数据，`source`/`recognition_draft_id` 不变；历史遗留营养 `NULL` 明细保持未知、不按 0 计。
+- 第七版图表边界：报告页两张图只读取后端 `GET /api/reports` 返回的 `daily`（`ReportDailyPoint`），不在前端重算或补数；`daily` 按会话用户时区从 `range.start` 逐日补齐到 `range.end`，无记录（`mealCount = 0`）、有餐但全部明细热量未知（`itemsWithKnownEnergy = 0` 且 `energyKcalKnown = null`）与部分已知（`energyKcalKnown` 只合计已知明细）严格区分，未知热量永不当 0 画柱；文字 Agent 不接收 `daily`，仍只拿后端算好的聚合统计与 `metricKeys`；选中某天只用于展示完整度与跳转到 `/meals?date=…` / `/activities?date=…`，不修改任何数据；ECharts 通过 `use()` 按需注册 `CanvasRenderer`、`BarChart`、`CustomChart`、`GridComponent`、`TooltipComponent`、`AriaComponent`，没有整包引入。
 - 第三版硬边界：运动记录同样只信任会话用户；运动时长只接受 1..1440 的整数分钟；运动消耗缺少可靠依据时 `estimated_energy_kcal` 与 `estimation_method` 成对写 `NULL`，运动 DTO 返回 `estimatedEnergyKcal: null` 与 `estimationMethod: null`；客户端不能提交热量字段；联合报告的饮食与运动分别按用户和时间区间聚合，不通过会重复计数的 join 合并。
 - 第四版硬边界：困扰、分析、计划、计划项的归属全部由服务端从匿名会话取得，跨会话与跨计划访问一律 404；文字 Agent 只做分析与计划草案生成，输出必须通过 strict zod 校验后后端才落库，失败/超时不写半成品且可重试；近 7 天饮食/运动摘要默认不纳入，只有用户显式勾选（`includeRecentSummary === true`）才计算本人窗口统计，未勾选时数据库保持 SQL `NULL` 并由 CHECK 约束强制成对一致；计划中的运动只存在于 `weekly_plan_items`，不写入 `activity_logs`、不改变实际运动记录与报告；草稿至少保留一项，采用后在事务内行锁下只生效一次，重复/并发采用不产生第二次写入，采用后草稿改删被拒绝。
 - 确认请求 strict zod 拒绝客户端夹带营养字段；草稿候选原始 `candidates` 不被确认覆盖；确认后的餐食 `source='photo'`，手动餐食 `source='manual'`。
@@ -488,6 +572,7 @@ CI 配置见 `.github/workflows/ci.yml`（现为第一版的后端类型检查/�
 - 图片目前用本地 `LocalImageStore`（默认 `backend/.local-storage/meal-images`，镜像内 `/app/.local-storage/meal-images`）保存，尚未接入 Supabase 私有存储、限流、真实图片重编码/去 EXIF/最长边压缩。Railway 上容器文件系统是临时的：只有未确认草稿的图片预览需要跨重启保留（可挂单副本 Volume 到 `/data` 并设 `IMAGE_STORAGE_DIR=/data/meal-images`）；不挂卷时已确认餐食不受影响、草稿仍可用数据库候选确认，只是预览图 404。长期多副本方案需把 `ImageStore` 换成 Supabase 私有存储（见 [`docs/railway-deploy.md`](docs/railway-deploy.md)）。
 - 第三版运动记录只保存活动类型、开始时间、时长与可选强度；**运动热量估算尚未实现**（缺少可靠体重/MET/计算版本依据），因此所有新记录的运动消耗保持 `NULL`，报告中的 `activityEnergyKcalKnown` 为 `null` 并明确标注“未知、未按 0 计”。
 - 报告已独立为 `/reports` 页面，前端提供“本周/本月”切换并通过 `?anchor=` 锚定基准日期；`year` 周期接口已支持并有 API 测试，但页面暂未提供“本年”切换按钮，也没有按月/按年的历史报告浏览列表（只能通过基准日期或 URL 查看对应时段）。
+- 第七版报告图表固定展示 `report.daily` 的按本地日数据：周视图 7 列、月视图 28–31 列，年周期接口返回的 `daily`（365/366 条）暂未在图表中展示。柱子只代表“已知热量”合计，部分未知日的柱高不含未知明细；图表不会把未知热量画成 0。旧版后端响应缺少 `daily` 时前端按空数组容错（图表轴为空），需后端部署到包含 `daily` 的版本才能看到真实每日柱。为接入 ECharts，`echarts@6.1.0` + `vue-echarts@8.4.0` 按需打包后主包约 728 kB（gzip 约 249 kB），`vite build` 会提示单个 chunk 超过 500 kB，后续可考虑把报告页图表改为路由级懒加载以减小首屏体积。
 - 第五版前端使用 history 路由：Vite 开发/测试服务器已自动回退到 `index.html`；生产环境静态托管若未配置“非静态资源请求回退到 `index.html`”，刷新或直达 `/meals/new`、`/concerns/:id/plan` 等子路径会 404。Railway 部署已提供 `frontend/nginx/default.conf.template`（`try_files $uri $uri/ /index.html` 回退 + `/api/` 同源转发）满足这两项要求；改用其他托管方式时仍需自行配置 fallback 与 `/api` 转发。
 - 真实文字模型适配器尚未实现，`TEXT_PROVIDER` 目前仅支持 `fake`（第六版新增的营养估算任务同样只有 `FakeTextAgent` 实现）；真实视觉/报告/文字模型联调均未执行。
 - 困扰的编辑/删除与分析与困扰计划已拆分为 `/concerns/:id` 与 `/concerns/:id/plan` 两个页面，但每个页面仍只展示最新一条分析与最新创建的一份计划：同一困扰可多次分析或生成计划，暂不支持切换到历史分析/旧计划，也不支持取消采用、删除整份计划或编辑/删除分析结果；困扰列表暂无分页、搜索或状态筛选。
