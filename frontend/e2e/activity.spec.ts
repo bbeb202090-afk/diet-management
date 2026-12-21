@@ -6,7 +6,7 @@ const pageUrl = (path: string) => new URL(path, baseUrl).href;
 test("记录快走 30 分钟，保存并刷新后当天仍能看到", async ({ page }) => {
   const sideNav = page.getByRole("navigation", { name: "侧边导航" });
 
-  // 首页只有今日摘要、最近一餐和快捷入口；完整报告在独立的报告页。
+  // 首页只有今日摘要、今日餐饮和快捷入口；完整报告在独立的报告页。
   await page.goto(baseUrl);
   await expect(page.locator(".home-page .stats-grid")).toBeVisible();
   await expect(page.locator(".report-panel")).toHaveCount(0);

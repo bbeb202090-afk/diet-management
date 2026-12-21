@@ -17,7 +17,7 @@
 
 | 路径 | 命名路由 | `meta.title`（页面标题后缀 `· 饮食管理`） | 查询参数与用途 |
 |---|---|---|---|
-| `/` | `home` | 今日概览 | 今日摘要、最近一餐、六个快捷入口 |
+| `/` | `home` | 今日概览 | 今日摘要、今日餐饮（按用餐时间滚动的全部今日餐食）、六个快捷入口 |
 | `/meals` | `meals` | 饮食记录 | `?date=YYYY-MM-DD` 指定查看日期，缺省为今天 |
 | `/meals/new` | `meal-new` | 记一餐 | `?date=YYYY-MM-DD` 录入日期；`&mode=photo` 切到拍照识别标签 |
 | `/activities` | `activities` | 运动记录 | `?date=YYYY-MM-DD` 指定日期；`&new=1` 自动打开新增运动抽屉 |
@@ -55,7 +55,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| `views/HomeView.vue` | 今日真实统计（未知显示“—”与未知提示）、最近一餐（复用 `MealCard` + 底部 `footer` 插槽）、六个快捷入口 |
+| `views/HomeView.vue` | 今日真实统计（未知显示“—”与未知提示）、今日餐饮（当前为 `.today-meals-card` 内 `.today-meals-scroll` 按 `eatenAt` 升序滚动复用 `MealCard`，底部固定 `.home-recent-foot`；第五版当时为单张最近一餐卡片 + `footer` 插槽）、六个快捷入口 |
 | `views/MealsView.vue` | `?date=` 日期导航、当天餐次列表、进入手动/拍照录入 |
 | `views/MealNewView.vue` | 手动填写 / 拍照识别标签切换、录入日期、返回列表链接；保存后跳回所选日期列表 |
 | `views/ActivitiesView.vue` | `?date=` 日期导航、双栏看板、新增运动抽屉、`?new=1` 自动打开 |
@@ -64,7 +64,7 @@
 | `views/ConcernPlanView.vue` | 计划表单（摘要默认不勾选）、草稿生成、单项修改/删除、采用与已采用状态 |
 | `views/ReportsView.vue` | `DateNavigator`（label “报告基准日期”）与受控 `ReportPanel`，周期/基准日期由 URL 管理 |
 | `components/DateNavigator.vue` | 共享日期导航（本轮重写） |
-| `components/MealCard.vue` | 单餐卡片，新增可选 `footer` 插槽 |
+| `components/MealCard.vue` | 单餐卡片，新增可选 `footer` 插槽（当前首页改为外层固定页脚，不再使用插槽） |
 | `components/MealList.vue` | 当天餐次列表，复用 `MealCard`，支持可选 `emptyHint` |
 | `components/ActivityList.vue` | 当天运动记录列表（本轮重写），新增 `create` 事件 |
 | `components/ActivityForm.vue` | 记运动表单，新增 `compact` 供抽屉使用 |
@@ -97,11 +97,11 @@
 
 - `.home-grid { align-items: stretch }`；`.home-recent` 与 `.home-quick` 均为纵向 flex；`.home-recent > .card` 与 `.home-quick > .quick-grid` 设 `flex: 1 1 auto`，两列底边落在同一水平线。
 - 左列空态：虚线卡片 + 圆形渐变徽章 + 居中提示。
-- 左列有记录：`MealCard.vue` 新增 `<slot name="footer" />`，`HomeView` 传入 `.home-recent-foot`（`margin-top: auto`，`.home-recent .meal-items { margin-bottom: 12px }`），显示“今日共 N 餐 · M 条明细”与“仅显示最近一餐，完整记录在「饮食」页”。
+- 左列有记录（第五版当时）：`MealCard.vue` 新增 `<slot name="footer" />`，`HomeView` 传入 `.home-recent-foot`（`margin-top: auto`），显示“今日共 N 餐 · M 条明细”与“仅显示最近一餐，完整记录在「饮食」页”。后续「今日餐饮」迭代已移除“最近一餐”单卡：`.home-recent.today-meals` 内改为 `.card.today-meals-card` + `.today-meals-scroll` 滚动列表（标题「今日餐饮」，全部今日餐食按 `eatenAt` 升序；`.today-meals-scroll .meal-card` 去掉外框与阴影、保留左侧餐次色条和虚线分隔），`.home-recent-foot` 固定在滚动区外，文案为“今日共 N 餐 · M 条明细”与“按用餐时间从早到晚 · 可上下滚动查看”；`.home-recent .meal-items { margin-bottom: 8px }`、`.home-recent .meal-foot { margin-top: 8px }`，桌面滚动区 `max-height: 280px`、`<=640px` 为 `300px`。详见 README“首页「今日餐饮」滚动列表（第八版后迭代）”。
 - 右列 `.quick-grid { grid-auto-rows: minmax(104px, 1fr) }`，六张 `.quick-card` 行高统一（约 114px/卡），修饰类 `quick-card--photo / move / meals / activity / report / primary` 统一 36px `.quick-icon` 柔和底色与各自色调；`::after` 在右上角显示“→”悬停提示，悬停上浮并加深阴影；`--primary`（记一餐）为深绿渐变主按钮。
 - 快捷入口仍包含“记一餐”“拍照记餐”“报告”等精确文案。
 
-实测：1440 / 1280 宽度下空态与有记录态 `.home-recent > .card` 与 `.home-quick > .quick-grid` 底边坐标一致（1280 有记录时均为 748px）；有记录时 `.home-recent-foot` 文案正确；1024 / 900 / 390 无横向溢出、无 console 输出。
+实测（第五版当时）：1440 / 1280 宽度下空态与有记录态 `.home-recent > .card` 与 `.home-quick > .quick-grid` 底边坐标一致（1280 有记录时均为 748px）；有记录时 `.home-recent-foot` 文案正确；1024 / 900 / 390 无横向溢出、无 console 输出。后续“今日餐饮”迭代实测（1440 / 1280 / 1024 / 390）：有记录时 `.today-meals-card` 与 `.quick-grid` 底边一致（749.39px / 733.8px），滚动区桌面 280px/手机 300px、`scrollHeight > clientHeight`，滚到底页脚位置不变，手机触摸上下滑动可滚动，无横向溢出与 console 输出（详见 README“最近一次实际执行结果”）。
 
 ### 5.3 困扰页双栏对齐与空态（`views/ConcernsView.vue` + `style.css`）
 
@@ -165,7 +165,8 @@ E2E 分项（`frontend/e2e/`，均使用真实 PostgreSQL `diet_test` + Express 
 | 测试文件 | 结果 | 覆盖要点 |
 |---|---|---|
 | `meal.spec.ts` | 通过（约 1.3s） | 第一版手动记餐回归：从 `/meals/new` 进入，保存后回到 `/meals?date=...` 并出现餐食卡片 |
-| `meal-persistence.spec.ts` | 通过（约 1.6s） | 首页快捷入口“记一餐” → 保存（201）→ 返回当天列表显示 `120 克` → 刷新仍可见；回首页验证最近一餐、未知热量/蛋白质显示“—”及未知提示 |
+| `meal-persistence.spec.ts` | 通过（约 1.6s） | 首页快捷入口“记一餐” → 保存（201）→ 返回当天列表显示 `120 克` → 刷新仍可见；回首页验证今日餐饮滚动列表、未知热量/蛋白质显示“—”及未知提示 |
+| `today-meals.spec.ts`（后续首页迭代新增） | 通过 | mock 乱序 4 餐：`.today-meals-scroll` 内按 `eatenAt` 升序（07:30 早餐 → 12:10 午餐 → 15:00 加餐 → 18:40 晚餐）、标题「今日餐饮」、页脚固定在滚动区外、滚动容器 `scrollHeight > clientHeight` 且滚到底最后一条完整可见、键盘 Home/End 可滚动 |
 | `navigation.spec.ts`（3 条） | 通过（约 1.6s / 0.75s / 0.77s） | ① `/meals?date=2026-12-18` 直达 →“+ 记一餐”默认该日期 → 保存回该日列表 →“后一天”写入 `date=2026-12-19` → 后退/刷新/前进保留上下文；② `/reports?period=month&anchor=2026-12-18` 切换本周、后一天、后退与刷新，URL、`.report-tab.active` 与日期输入一致，直访 `/reports` 默认本周 + 今天；③ 390×844 隐藏侧边栏、显示底部五项导航，逐项切换校验唯一 `.active` 与 `aria-current="page"`，刷新保持，进入 `/meals/new` 时“饮食”仍选中 |
 | `photo-meal.spec.ts` | 通过（约 1.8s） | 首页“拍照记餐” → `/meals/new?date=...&mode=photo` → 上传识别（两条候选）→ 米饭改 120 克 → 保存（201）→ 返回所选日期列表并刷新仍可见；`mode=photo` 刷新后仍停留在拍照标签 |
 | `concern-plan.spec.ts` | 通过（约 2.2s） | `/concerns` 新建 → `/concerns/<id>` 分析 → `.concern-next-step`“制定一周计划” → `/concerns/<id>/plan` 填条件（摘要默认未勾选）→ 生成草稿（3 项）→ 修改第二项 → 采用 → 刷新后唯一 `.status-pill` 为“已采用” → 返回详情确认分析仍在、入口变为“查看一周计划” |
@@ -184,7 +185,7 @@ E2E 分项（`frontend/e2e/`，均使用真实 PostgreSQL `diet_test` + Express 
 
 - 布局：`.sidebar`、`.bottom-nav`、`.active`、`aria-current="page"`；
 - 日期导航：`.date-card`、`.date-arrow`（`aria-label` 为“前一天/后一天”）、`.date-input`、`.date-label`、`.today-btn`；
-- 首页：`.stat-card--activity .stat-value`、`.home-page .stats-grid`、`.home-recent`、`.unknown-note`、`.quick-card`（含“记一餐”“拍照记餐”“报告”）；
+- 首页：`.stat-card--activity .stat-value`、`.home-page .stats-grid`、`.home-recent`（首页迭代后追加 `.today-meals`，并新增 `#today-meals-title`、`.today-meals-card`、`.today-meals-scroll`、`.home-recent-foot-count`/`.home-recent-foot-note`）、`.unknown-note`、`.quick-card`（含“记一餐”“拍照记餐”“报告”）；
 - 运动：`article.activity-card`、`.activity-duration`（文本 `30 分钟`）、“消耗未知”精确文本；
 - 困扰与计划：`.concern-next-step`、`.analysis-result`、`.plan-card`、`.plan-item`、`.status-pill`、`.adopted-note`，以及第四版表单标签与按钮文案（“困扰标题”“添加困扰”“分析困扰”“制定一周计划”“采用计划”“已采用”等）。
 

@@ -8,7 +8,7 @@ test('首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新后
   await page.goto(baseUrl);
   await expect(page.locator('.home-page .stats-grid')).toBeVisible();
 
-  // 首页只保留今日摘要、最近一餐和快捷入口；点快捷入口「记一餐」进入独立录入页。
+  // 首页只保留今日摘要、今日餐饮和快捷入口；点快捷入口「记一餐」进入独立录入页。
   await page.locator('.quick-card').filter({ hasText: '记一餐' }).click();
   await expect(page).toHaveURL(/\/meals\/new\?date=\d{4}-\d{2}-\d{2}$/);
   const entryDate = new URL(page.url()).searchParams.get('date');
@@ -62,8 +62,11 @@ test('首页 → 记一餐 → 保存 → 返回所选日期列表 → 刷新后
     .click();
   await expect(page).toHaveURL(baseUrl);
   await expect(page.locator('.home-page .stats-grid')).toBeVisible();
-  const recentMeal = page.locator('.home-recent');
-  await expect(recentMeal.locator('article.meal-card')).toContainText(foodName);
+  const todayMeals = page.locator('.home-recent .today-meals-scroll');
+  await expect(page.locator('.home-recent h2')).toHaveText('今日餐饮');
+  await expect(todayMeals.locator('article.meal-card')).toContainText(foodName);
+  await expect(page.locator('.home-recent-foot-count')).toContainText('今日共');
+  await expect(page.locator('.home-recent-foot-note')).toContainText('可上下滚动查看');
   const energyCard = page.locator('.stat-card').filter({ hasText: '已知热量' });
   await expect(energyCard.locator('.stat-value')).toContainText('139');
   await expect(energyCard.locator('.stat-value')).toContainText('kcal');

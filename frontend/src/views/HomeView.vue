@@ -76,16 +76,27 @@ const summary = computed(() => {
   };
 });
 
-const recentMeal = computed<Meal | null>(() => {
-  if (meals.value.length === 0) {
-    return null;
-  }
-  return meals.value.reduce((latest, meal) =>
-    new Date(meal.eatenAt).getTime() >= new Date(latest.eatenAt).getTime()
-      ? meal
-      : latest,
-  );
-});
+function mealTime(meal: Meal): number {
+  const timestamp = new Date(meal.eatenAt).getTime();
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+}
+
+// The API already returns meals oldest-first, but the home list sorts
+// explicitly so the top-to-bottom order always follows eatenAt even if an
+// older backend returns records in insertion order.
+const todayMeals = computed<Meal[]>(() =>
+  [...meals.value].sort((left, right) => {
+    const byEatenAt = mealTime(left) - mealTime(right);
+    if (byEatenAt !== 0) {
+      return byEatenAt;
+    }
+    const byCreatedAt = left.createdAt.localeCompare(right.createdAt);
+    if (byCreatedAt !== 0) {
+      return byCreatedAt;
+    }
+    return left.id.localeCompare(right.id);
+  }),
+);
 
 const itemsFootnote = computed<Footnote>(() => {
   if (summary.value.items === 0) {
@@ -349,9 +360,9 @@ onMounted(() => {
       </p>
 
       <div class="home-grid">
-        <section class="home-recent" aria-labelledby="recent-meal-title">
+        <section class="home-recent today-meals" aria-labelledby="today-meals-title">
           <div class="section-head">
-            <h2 id="recent-meal-title">最近一餐</h2>
+            <h2 id="today-meals-title">今日餐饮</h2>
             <RouterLink
               class="link"
               :to="{ name: 'meals', query: { date: today } }"
@@ -360,24 +371,34 @@ onMounted(() => {
             </RouterLink>
           </div>
 
-          <MealCard v-if="recentMeal" :meal="recentMeal">
-            <template #footer>
-              <footer class="home-recent-foot">
-                <span class="home-recent-foot-count">
-                  今日共 {{ summary.meals }} 餐 · {{ summary.items }} 条明细
-                </span>
-                <span class="home-recent-foot-note">
-                  仅显示最近一餐，完整记录在「饮食」页
-                </span>
-              </footer>
-            </template>
-          </MealCard>
+          <div v-if="todayMeals.length > 0" class="card today-meals-card">
+            <div
+              class="today-meals-scroll"
+              role="region"
+              aria-label="今日餐饮列表，按用餐时间从早到晚排列"
+              tabindex="0"
+            >
+              <MealCard
+                v-for="meal in todayMeals"
+                :key="meal.id"
+                :meal="meal"
+              />
+            </div>
+            <footer class="home-recent-foot">
+              <span class="home-recent-foot-count">
+                今日共 {{ summary.meals }} 餐 · {{ summary.items }} 条明细
+              </span>
+              <span class="home-recent-foot-note">
+                按用餐时间从早到晚 · 可上下滚动查看
+              </span>
+            </footer>
+          </div>
 
           <div v-else class="card empty-state">
             <p class="empty-emoji" aria-hidden="true">🥗</p>
             <p class="empty-title">今天还没有记录</p>
             <p class="muted">
-              记下第一餐后，最近一餐会显示在这里；完整列表在「饮食」页。
+              记下第一餐后，今天的每一餐会按用餐时间显示在这里；完整列表在「饮食」页。
             </p>
             <RouterLink
               class="primary"

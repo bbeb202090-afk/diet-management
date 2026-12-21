@@ -731,10 +731,6 @@ a:focus-visible,
   font-size: 13px;
 }
 
-.home-recent .meal-foot {
-  margin-top: 10px;
-}
-
 /* Photo meal draft card */
 
 .photo-card {
@@ -3410,23 +3406,101 @@ a.ghost {
   min-width: 0;
 }
 
-/* Both columns share the same bottom edge: the recent-meal card and the
+/* Both columns share the same bottom edge: the today's-meals card and the
    quick-entry grid stretch to the height of whichever column is taller. */
 .home-recent > .card,
 .home-quick > .quick-grid {
   flex: 1 1 auto;
 }
 
-.home-recent > .meal-card {
+.today-meals-card {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  padding: 10px 14px 14px 16px;
+}
+
+.today-meals-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #c3d6c9 transparent;
+}
+
+.today-meals-scroll:focus-visible {
+  outline: 2px solid rgba(47, 125, 91, 0.35);
+  outline-offset: 2px;
+}
+
+.today-meals-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.today-meals-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.today-meals-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #c3d6c9;
+}
+
+.today-meals-scroll::-webkit-scrollbar-thumb:hover {
+  background: #a9c4b3;
+}
+
+/* Meals are laid out edge to edge inside the scroll region: they reuse
+   MealCard's content and coloured stripe but drop the outer card chrome. */
+.today-meals-scroll .meal-card {
+  padding: 14px 8px 14px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.today-meals-scroll .meal-card + .meal-card {
+  border-top: 1px dashed var(--line);
+}
+
+.today-meals-scroll .meal-card:first-child {
+  padding-top: 6px;
+}
+
+.today-meals-scroll .meal-card:last-child {
+  padding-bottom: 6px;
+}
+
+.today-meals-scroll .meal-card::before {
+  top: 14px;
+  bottom: 14px;
+  border-radius: 999px;
+  opacity: 0.85;
+}
+
+.today-meals-scroll .meal-card:first-child::before {
+  top: 6px;
+}
+
+.today-meals-scroll .meal-card:last-child::before {
+  bottom: 6px;
 }
 
 .home-recent .meal-items {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.home-recent .meal-foot {
+  margin-top: 8px;
 }
 
 .home-recent-foot {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4176,6 +4250,26 @@ a.ghost {
 
   .quick-card {
     padding: 12px;
+  }
+
+  .today-meals-card {
+    padding: 8px 10px 12px 12px;
+  }
+
+  .today-meals-scroll {
+    max-height: 300px;
+  }
+
+  .today-meals-scroll .meal-card {
+    padding: 13px 6px 13px 14px;
+  }
+
+  .today-meals-scroll .meal-card:first-child {
+    padding-top: 6px;
+  }
+
+  .today-meals-scroll .meal-card:last-child {
+    padding-bottom: 6px;
   }
 
   .mode-tabs {
